@@ -1,8 +1,6 @@
 name: Essai IA
 on:
   workflow_dispatch:
-  push:
-    paths: ['ui/engine/ia.js', 'tests/essai-ia.mjs', '.github/workflows/essai-ia.yml']
 permissions: { contents: read }
 jobs:
   essai:
