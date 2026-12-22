@@ -24,7 +24,7 @@ import (
 	"time"
 )
 
-const Version = 1
+const Version = 2
 
 //go:embed ui
 var uiFS embed.FS

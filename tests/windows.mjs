@@ -15,6 +15,7 @@ verifier(e0.ia.ram > 1e9 && e0.ia.disque > 1e9, 'mémoire et disque lus');
 await f('creer', { Mdp: 'motdepasse1' }); await f('donnees', { v: 1, essai: 'é' }, 'PUT'); await f('fermer', {}); await f('ouvrir', { Mdp: 'motdepasse1' }); verifier((await f('donnees')).essai === 'é', 'coffre');
 const { tsv } = await f('photo', new Uint8Array(readFileSync(new URL('photo.png', import.meta.url)))); const mots = tsv.split('\n').map(l => l.split('\t')[11]?.trim()).filter(Boolean).join(' ');
 verifier(/11,4/.test(mots) && /adénopathie/.test(mots), 'photo lue : ' + mots.slice(0, 120));
+const m = await f('maj/verifier', {}); verifier(m.version >= 1 && m.nouvelle === (m.version > e0.version), 'mise à jour : ' + JSON.stringify(m));
 if (process.env.AVEC_IA) {
   await f('ia/installer', {}); let e; do { await dort(4000); e = (await f('etat')).ia; if (e.erreur) throw new Error(e.erreur); } while (!e.installee); verifier(true, 'IA téléchargée et vérifiée');
   const s = "Régression de l'adénopathie sus-claviculaire gauche, mesurant 9 mm contre 22 mm, SUVmax à 2,1 contre 11,4.", t = Date.now();

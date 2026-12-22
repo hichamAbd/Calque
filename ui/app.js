@@ -297,7 +297,7 @@ async function questionsIA() {
 }
 
 /* ---------- IA en arrière-plan ---------- */
-let travail = null, arretIA = null, fileIA = [], faitIA = 0, erreurIA = '', tourne = false;
+let travail = null, serre = false, arretIA = null, fileIA = [], faitIA = 0, erreurIA = '', tourne = false;
 function taches() {
   const d = doc(), l = [], aj = (src, dem, k = cle(src)) => { if (src && !d.ia[k] && !l.some(x => x.k === k)) l.push({ k, src, dem }); };
   if (vue === 'rapport' && rap(arg) && choix) { const r = rap(arg), s = r.texte.slice(...choix).replace(/\s+/g, ' ').trim(); aj(s, () => demandePassage(s)); }
@@ -307,7 +307,7 @@ function taches() {
 }
 async function lancerIA(force) {
   if (tourne || !suivi || !E.ia?.installee || E.ia.etape || !(D.reglages.auto || force)) return;
-  tourne = true; erreurIA = ''; faitIA = 0; const ctl = arretIA = new AbortController(), d = doc();
+  tourne = true; serre = !E.ia.active && E.ia.libre > 0 && E.ia.libre < 4.2e9; erreurIA = ''; faitIA = 0; const ctl = arretIA = new AbortController(), d = doc();
   try {
     while (!ctl.signal.aborted && (D.reglages.auto || force)) {
       fileIA = taches(); travail = fileIA[0]; if (!travail) break; peindreEtatIA();
@@ -326,7 +326,7 @@ function peindreEtatIA() {
   const c = i.etape ? [h('p.pt', i.etape === 'verifie' ? 'Vérification du fichier…' : `Téléchargement de l’IA : ${taille(i.recu)} sur ${taille(i.taille)}`), h('.barre', h('i', { style: `width:${i.recu / i.taille * 100}%` }))]
     : !i.installee ? [h('p.pt.doux', 'L’IA n’est pas installée.'), bouton('Installer l’IA', () => aller('reglages'))]
     : erreurIA ? [h('p.pt.err', erreurIA), bouton('Réessayer', () => lancerIA(true))]
-    : travail ? [h('p.pt', `L’IA explique : ${faitIA + 1} sur ${faitIA + fileIA.length}`), h('.barre', h('i', { style: `width:${faitIA / (faitIA + fileIA.length) * 100}%` })), bouton('Mettre en pause', () => { arreterIA(); D.reglages.auto = false; garder(); peindre(); }, 'nu')]
+    : travail ? [serre && h('p.pt', { style: 'color:var(--grand)' }, 'Peu de mémoire libre : l’IA sera très lente. Fermez votre navigateur et les autres programmes.'), h('p.pt', `L’IA explique : ${faitIA + 1} sur ${faitIA + fileIA.length}`), h('.barre', h('i', { style: `width:${faitIA / (faitIA + fileIA.length) * 100}%` })), bouton('Mettre en pause', () => { arreterIA(); D.reglages.auto = false; garder(); peindre(); }, 'nu')]
     : !D.reglages.auto && taches().length ? [h('p.pt.doux', 'IA en pause.'), bouton('Reprendre', () => { D.reglages.auto = true; garder(); peindre(); lancerIA(); }, 'nu')] : [];
   z.replaceChildren(...c.flat(2).filter(Boolean)); z.style.cssText = 'display:grid;gap:8px';
 }
