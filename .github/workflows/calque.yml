@@ -22,7 +22,7 @@ jobs:
           V=$(sed -n 's/^const Version = //p' main.go | tr -d '\r'); echo "VERSION=$V" >> $GITHUB_ENV
       - name: Programme
         run: |
-          mkdir -p paquet/moteurs/llama paquet/moteurs/tesseract/tessdata/configs paquet/licences sortie
+          mkdir -p paquet/moteurs/llama paquet/moteurs/lecture paquet/licences sortie
           go run github.com/tc-hib/go-winres@v0.3.3 simply --icon installeur/calque.ico --manifest gui --product-name Calque --file-description Calque --product-version "$VERSION.0.0.0" --file-version "$VERSION.0.0.0" --original-filename Calque.exe
           go vet ./... && GOARCH=amd64 go build -trimpath -ldflags "-H windowsgui -s -w" -o paquet/Calque.exe .
       - name: Moteur d'IA (llama.cpp)
@@ -38,14 +38,14 @@ jobs:
           mkdir -p /tmp/l && 7z x -y -o"$(cygpath -w /tmp/l)" "$(cygpath -w /tmp/l.zip)" > /dev/null; S=$(dirname "$(find /tmp/l -name 'llama-server.exe' | head -1)"); ls "$S"
           cp "$S/llama-server.exe" "$S"/*.dll paquet/moteurs/llama/; find /tmp/l -iname 'LICENSE*' -exec cp {} paquet/licences/ \;
           for d in msvcp140 vcruntime140 vcruntime140_1; do cp "/c/Windows/System32/$d.dll" paquet/moteurs/llama/; done
-      - name: Lecture des photos (Tesseract)
+      - name: Lecture des photos (PP-OCR)
         run: |
-          . installeur/versions.sh
-          choco install tesseract --no-progress -y | tail -4
-          T="/c/Program Files/Tesseract-OCR"; cp "$T/tesseract.exe" "$T"/*.dll paquet/moteurs/tesseract/; cp "$T/tessdata/configs/tsv" paquet/moteurs/tesseract/tessdata/configs/
-          curl -fsSL --retry 3 "https://github.com/tesseract-ocr/tessdata_best/raw/4.1.0/fra.traineddata" -o paquet/moteurs/tesseract/tessdata/fra.traineddata; sha256sum paquet/moteurs/tesseract/tessdata/fra.traineddata
-          [ -z "$FRA_SHA" ] || echo "$FRA_SHA *paquet/moteurs/tesseract/tessdata/fra.traineddata" | sha256sum -c
-          curl -fsSL https://raw.githubusercontent.com/tesseract-ocr/tesseract/main/LICENSE -o paquet/licences/tesseract.txt
+          . installeur/versions.sh; L=paquet/moteurs/lecture; mkdir -p $L
+          curl -fsSL --retry 3 "$LIGNES_URL" -o $L/lignes.onnx; curl -fsSL --retry 3 "$TEXTE_URL" -o $L/texte.onnx; cp installeur/lettres.json $L/
+          npm pack onnxruntime-web@$ORT_VERSION --silent; tar xzf onnxruntime-web-$ORT_VERSION.tgz
+          cp package/dist/ort.wasm.min.mjs package/dist/ort-wasm-simd-threaded.mjs package/dist/ort-wasm-simd-threaded.wasm $L/; rm -rf package onnxruntime-web-*.tgz
+          printf '%s\n' "$LIGNES_SHA *$L/lignes.onnx" "$TEXTE_SHA *$L/texte.onnx" "$ORT_SHA *$L/ort-wasm-simd-threaded.wasm" | sha256sum -c
+          curl -fsSL https://raw.githubusercontent.com/PaddlePaddle/PaddleOCR/main/LICENSE -o paquet/licences/paddleocr.txt; curl -fsSL https://raw.githubusercontent.com/microsoft/onnxruntime/main/LICENSE -o paquet/licences/onnxruntime.txt
           curl -fsSL https://raw.githubusercontent.com/ggml-org/llama.cpp/master/LICENSE -o paquet/licences/llama.cpp.txt
           cp installeur/LICENCES.txt paquet/licences/; cp ui/pdf/LICENSE paquet/licences/pdfjs.txt; du -sh paquet/moteurs/*
       - name: Installeur
@@ -57,6 +57,7 @@ jobs:
         run: |
           powershell -c "(Start-Process -PassThru sortie\\Calque-Setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES').WaitForExit()"
           grep -q '"Sha256":"[0-9a-f]\{64\}"' modele.json && export AVEC_IA=1
+          npm install --no-save --silent playwright-core@1.63.0
           node tests/windows.mjs
       - name: Publier
         run: |

@@ -30,6 +30,8 @@ Name: "{autoprograms}\Calque"; Filename: "{app}\Calque.exe"
 Name: "{autodesktop}\Calque"; Filename: "{app}\Calque.exe"
 [Run]
 Filename: "{app}\Calque.exe"; Description: "Ouvrir Calque"; Flags: nowait postinstall
+[InstallDelete]
+Type: filesandordirs; Name: "{app}\moteurs\tesseract"
 [UninstallDelete]
 Type: filesandordirs; Name: "{localappdata}\Calque\fenetre"
 [Code]

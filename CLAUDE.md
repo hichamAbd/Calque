@@ -19,9 +19,12 @@ Appli Windows en français, pour une personne, sur un PC de 8 Go sans carte grap
 - La fenêtre Edge est lancée avec un faux proxy, donc elle ne peut joindre que Calque. Correcteur d'orthographe coupé dans les champs, car celui d'Edge peut envoyer le texte.
 
 ## Où est quoi
-- `main.go`, `coffre.go` (chiffrement), `ia.go` (téléchargement et llama-server), `photo.go` (Tesseract), `maj.go`, `sys_windows.go`. Go, bibliothèque standard seulement.
+- `main.go`, `coffre.go` (chiffrement), `ia.go` (téléchargement et llama-server), `maj.go`, `sys_windows.go`. Go, bibliothèque standard seulement.
 - `ui/` : l'écran, HTML/CSS/JS sans étape de construction, intégré au programme. `ui/engine/lexique.js` : anomalies, zones, glossaire. `ui/engine/moteur.js` : lecture et suivi. `ui/engine/recit.js` : phrases simples et place sur le corps. `ui/coins.js` et `ui/redressement.js` : cadrer et redresser une photo, repris de Pocket Scanner.
 - `modele.json` : le modèle d'IA et son empreinte. `installeur/versions.sh` : versions figées des moteurs.
+
+## Lecture des photos
+PP-OCRv6 small dans un Worker (`ui/ocr-travail.js`), avec ONNX Runtime Web. Il suit chaque ligne courbe et la met à plat. Tesseract a été abandonné en décembre 2026 : 67 % des lettres justes sur les photos difficiles, contre 98 %. Ne pas remettre les plis automatiques ni le nettoyage de Pocket Scanner : ils coupaient les feuilles bombées en deux et abîmaient les photos sombres. Pour mesurer : `python3 tests/photos.py /tmp/photos` puis `python3 tests/comparer_ocr.py /tmp/photos EXTRAS`, où EXTRAS contient `lecture/` (fichiers de `installeur/versions.sh`).
 
 ## Essais
 - `node --test tests/moteur.test.mjs` ; `node tests/divers.mjs` pour voir des phrases variées.

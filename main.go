@@ -24,7 +24,7 @@ import (
 	"time"
 )
 
-const Version = 3
+const Version = 4
 
 //go:embed ui
 var uiFS embed.FS
@@ -75,6 +75,9 @@ func (a *App) garde(h http.Handler) http.Handler {
 		H.Set("X-Content-Type-Options", "nosniff")
 		H.Set("Referrer-Policy", "no-referrer")
 		H.Set("Cache-Control", "no-store")
+		H.Set("Cross-Origin-Opener-Policy", "same-origin") // permet de lire les pages sur plusieurs cœurs
+		H.Set("Cross-Origin-Embedder-Policy", "require-corp")
+		H.Set("Cross-Origin-Resource-Policy", "same-origin")
 		if t := r.URL.Query().Get("cle"); t != "" && r.URL.Path == "/" {
 			if subtle.ConstantTimeCompare([]byte(t), []byte(a.jeton)) == 1 {
 				http.SetCookie(w, &http.Cookie{Name: "calque", Value: a.jeton, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
@@ -99,6 +102,13 @@ func (a *App) routes() http.Handler {
 	m := http.NewServeMux()
 	sub, _ := fs.Sub(uiFS, "ui")
 	fichiers := http.FileServer(http.FS(sub))
+	lecture := http.StripPrefix("/lecture/", http.FileServer(http.Dir(filepath.Join(a.extras, "lecture"))))
+	m.Handle("GET /lecture/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, ".mjs") {
+			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		}
+		lecture.ServeHTTP(w, r)
+	}))
 	m.Handle("GET /", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, ".mjs") {
 			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
@@ -106,7 +116,7 @@ func (a *App) routes() http.Handler {
 		fichiers.ServeHTTP(w, r)
 	}))
 	m.HandleFunc("GET /api/etat", func(w http.ResponseWriter, r *http.Request) {
-		repondre(w, map[string]any{"version": Version, "coffre": a.coffre.Existe(), "ouvert": a.coffre.Ouvert(), "ia": a.ia.Etat(), "photos": cheminTesseract(a.extras) != ""})
+		repondre(w, map[string]any{"version": Version, "coffre": a.coffre.Existe(), "ouvert": a.coffre.Ouvert(), "ia": a.ia.Etat(), "photos": existe(filepath.Join(a.extras, "lecture", "texte.onnx"))})
 	})
 	// Tant que cette connexion vit, la fenêtre est ouverte.
 	m.HandleFunc("GET /api/vivant", func(w http.ResponseWriter, r *http.Request) {
@@ -191,18 +201,6 @@ func (a *App) routes() http.Handler {
 			return
 		}
 		repondre(w, true)
-	})
-	m.HandleFunc("POST /api/photo", func(w http.ResponseWriter, r *http.Request) {
-		if !a.coffre.Ouvert() {
-			erreur(w, 401, "Calque est verrouillé.")
-			return
-		}
-		tsv, err := lirePhoto(r.Context(), a.extras, r.URL.Query().Get("psm"), http.MaxBytesReader(w, r.Body, 40<<20))
-		if err != nil {
-			erreur(w, 500, err.Error())
-			return
-		}
-		repondre(w, map[string]string{"tsv": tsv})
 	})
 	m.HandleFunc("POST /api/ia", func(w http.ResponseWriter, r *http.Request) {
 		if !a.coffre.Ouvert() {

@@ -1,6 +1,7 @@
 Calque utilise :
 - llama.cpp (licence MIT)
-- Tesseract OCR et ses données pour le français (licence Apache 2.0)
+- PP-OCRv6, PaddlePaddle (licence Apache 2.0)
+- ONNX Runtime Web, Microsoft (licence MIT)
 - PDF.js, Mozilla (licence Apache 2.0)
 - Lora et Inter, polices de caractères (SIL Open Font License 1.1, https://openfontlicense.org)
 - Un modèle d'IA téléchargé à la demande, avec ses propres conditions, affichées dans les réglages.

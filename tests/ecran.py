@@ -4,6 +4,8 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter
 from playwright.sync_api import sync_playwright
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 S, D = '/tmp/cap', '/tmp/calque-donnees'
+EXTRAS = '/tmp/extras-essai'  # la fausse IA et le vrai lecteur (LECTURE = dossier de ses fichiers)
+shutil.rmtree(EXTRAS, ignore_errors=True); shutil.copytree(R + '/tests/faux', EXTRAS); os.symlink(os.environ.get('LECTURE', '/tmp/ocr/v6s/lecture'), EXTRAS + '/lecture')
 for d in (S, D):
     shutil.rmtree(d, ignore_errors=True)
 os.makedirs(S)
@@ -57,7 +59,7 @@ def photo(page_png, sortie, coins, W=3000, Hh=4000, flou=1.1):
 
 srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
 mod = dict(Nom='MedGemma 2 (essai)', Fichier='m.gguf', URL=f'http://127.0.0.1:{srv.server_port}/m', Sha256=hashlib.sha256(blob).hexdigest(), Taille=len(blob), Source='essai', Conditions='essai')
-p = subprocess.Popen(['/tmp/calque', '-sans-fenetre'], env={**os.environ, 'CALQUE_DONNEES': D, 'CALQUE_EXTRAS': R + '/tests/faux', 'CALQUE_MODELE': json.dumps(mod), 'NO_PROXY': '127.0.0.1'}, stdout=subprocess.PIPE, text=True)
+p = subprocess.Popen(['/tmp/calque', '-sans-fenetre'], env={**os.environ, 'CALQUE_DONNEES': D, 'CALQUE_EXTRAS': EXTRAS, 'CALQUE_MODELE': json.dumps(mod), 'NO_PROXY': '127.0.0.1'}, stdout=subprocess.PIPE, text=True)
 url = p.stdout.readline().strip(); w = sync_playwright().start()
 b = w.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox', '--proxy-server=http://127.0.0.1:9'])
 g = b.new_context(viewport=dict(width=1240, height=860)).new_page(); g.set_default_timeout(9000)
@@ -93,7 +95,7 @@ try:
     ok('a trouvé les bords' in txt(), 'bords de la feuille trouvés')
     ok(g.locator('text=C’est droit, continuer').bounding_box()['y'] < 820, 'bouton visible sans défiler'); bx = g.locator('.scene canvas').first.bounding_box(); s = min((bx['width'] - 44) / 3000, (bx['height'] - 44) / 4000); ox, oy = bx['x'] + (bx['width'] - 3000 * s) / 2, bx['y'] + (bx['height'] - 4000 * s) / 2
     g.mouse.move(ox + 520 * s, oy + 610 * s); g.mouse.down(); g.mouse.move(ox + 700 * s, oy + 800 * s, steps=4); cap('08-loupe'); ok(g.locator('.loupe').is_visible(), 'loupe pendant le déplacement'); g.mouse.up(); g.click('text=Remettre les bords trouvés')
-    g.click('text=C’est droit, continuer'); g.wait_for_selector('.chiffres', timeout=120000); lu = g.input_value('textarea'); open(S + '/ocr.txt', 'w').write(lu); cap('09-verifier', True)
+    g.click('text=C’est droit, continuer'); g.wait_for_selector('.chiffres', timeout=240000); lu = g.input_value('textarea'); open(S + '/ocr.txt', 'w').write(lu); cap('09-verifier', True)
     sim = difflib.SequenceMatcher(None, ' '.join(t2.split()), ' '.join(lu.split()), autojunk=False).ratio(); ok(sim > .97, f'photo de travers : {sim:.1%} du texte juste'); ok(g.input_value('input[type=date]') == '2026-09-15', 'photo : date trouvée')
     g.click('text=Enregistrer'); ok('Vérifiez' in g.locator('.pied .err').inner_text(), 'photo : vérification obligatoire'); g.click('text=J’ai vérifié ces chiffres'); g.click('text=Enregistrer'); g.wait_for_selector('.scene-corps')
     ok('22 → 9 mm' in txt(), 'comparaison PDF puis photo')
@@ -102,7 +104,7 @@ try:
     g.click('text=Retour à l’examen'); g.click('text=Supprimer'); g.click('text=Annuler'); ok(g.locator('.arret').count() == 3, 'suppression annulée')
     g.click('.haut >> text=Questions'); g.click('text=Proposer des questions'); g.click('text=Demander d’autres idées'); g.wait_for_timeout(1500); cap('11-questions')
     # Une photo à l'envers
-    g.click('.haut >> text=Examens'); g.locator('.arret.plus').click(); g.set_input_files('input[type=file]', '/tmp/a2b.jpg'); g.wait_for_selector('.scene'); g.click('text=C’est droit, continuer'); g.wait_for_selector('.chiffres', timeout=180000)
+    g.click('.haut >> text=Examens'); g.locator('.arret.plus').click(); g.set_input_files('input[type=file]', '/tmp/a2b.jpg'); g.wait_for_selector('.scene'); g.click('text=C’est droit, continuer'); g.wait_for_selector('.chiffres', timeout=300000)
     lu = g.input_value('textarea'); sim = difflib.SequenceMatcher(None, ' '.join(t2.split()), ' '.join(lu.split()), autojunk=False).ratio(); ok(sim > .97, f'photo à l’envers : {sim:.1%} du texte juste'); g.click('.pied >> text=Annuler')
     g.click('.haut >> text=Verrouiller'); g.wait_for_selector('text=Mot de passe oublié'); g.fill('#a', 'faux mot'); g.click('button:text-is("Ouvrir")'); attendre(g, "document.querySelector('.err').innerText"); g.fill('#a', 'motdepasse1'); g.click('button:text-is("Ouvrir")'); g.wait_for_selector('.scene-corps'); ok(True, 'verrouillage et réouverture')
     brut = open(D + '/calque.coffre').read(); ok('lymphome' not in brut and 'médiast' not in brut, 'fichier illisible sans mot de passe')

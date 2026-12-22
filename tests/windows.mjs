@@ -13,8 +13,11 @@ const f = async (c, corps, m) => { const r = await fetch(U + '/api/' + c, { meth
 await dort(9000); const e0 = await f('etat'); console.log(JSON.stringify(e0));
 verifier(e0.ia.ram > 1e9 && e0.ia.disque > 1e9, 'mémoire et disque lus');
 await f('creer', { Mdp: 'motdepasse1' }); await f('donnees', { v: 1, essai: 'é' }, 'PUT'); await f('fermer', {}); await f('ouvrir', { Mdp: 'motdepasse1' }); verifier((await f('donnees')).essai === 'é', 'coffre');
-const { tsv } = await f('photo', new Uint8Array(readFileSync(new URL('photo.png', import.meta.url)))); const mots = tsv.split('\n').map(l => l.split('\t')[11]?.trim()).filter(Boolean).join(' ');
-verifier(/11,4/.test(mots) && /adénopathie/.test(mots), 'photo lue : ' + mots.slice(0, 120));
+const { chromium } = await import('playwright-core'), nav = await chromium.launch({ channel: 'msedge' }), pg = await nav.newPage();
+await pg.goto(`${U}/?cle=${Cle}`); await pg.waitForSelector('main'); await pg.evaluate(() => { const i = document.createElement('input'); i.type = 'file'; i.id = 'essai'; document.body.append(i); });
+await pg.setInputFiles('#essai', new URL('photo.jpg', import.meta.url).pathname.replace(/^\/(\w:)/, '$1')); const t1 = Date.now();
+const lu = await pg.evaluate(async () => { const L = await import('/lecture.js'), R = await import('/redressement.js'); const [q] = await L.ouvrirFichier(document.querySelector('#essai').files[0], () => {}); const d = R.detectDocument(q.aRedresser); const r = await L.lireImage(q.aRedresser, { coins: d.quad, tour: 0 }); return { t: r.texte, conf: r.conf, coeurs: self.crossOriginIsolated }; });
+verifier(/6,8 contre 4,9/.test(lu.t) && /pluridisciplinaire/.test(lu.t), `photo bombée lue en ${Math.round((Date.now() - t1) / 1000)} s, confiance ${Math.round(lu.conf)}, plusieurs cœurs : ${lu.coeurs}`); await nav.close();
 const m = await f('maj/verifier', {}); verifier(m.version >= 1 && m.nouvelle === (m.version > e0.version), 'mise à jour : ' + JSON.stringify(m));
 if (process.env.AVEC_IA) {
   await f('ia/installer', {}); let e; do { await dort(4000); e = (await f('etat')).ia; if (e.erreur) throw new Error(e.erreur); } while (!e.installee); verifier(true, 'IA téléchargée et vérifiée');

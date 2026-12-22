@@ -1,50 +1,41 @@
 // Du fichier au texte : PDF avec texte, PDF scanné, ou photo.
 import * as pdfjs from './pdf/pdf.mjs';
-import { api } from './outils.js';
 import { redresser } from './redressement.js';
 pdfjs.GlobalWorkerOptions.workerSrc = './pdf/pdf.worker.mjs';
 
 const toile = (l, h) => { const c = document.createElement('canvas'); c.width = Math.round(l); c.height = Math.round(h); return c; };
 
-// Efface les ombres d'une photo : chaque pixel est comparé au fond qui l'entoure.
-export function nettoyer(src, tour = 0) {
-  const W = src.width, H = src.height, quart = tour % 2, l0 = quart ? H : W;
-  const k = Math.min(Math.max(2300 / l0, 0.4), 3), c = toile((quart ? H : W) * k, (quart ? W : H) * k), x = c.getContext('2d', { willReadFrequently: true });
-  x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
-  x.translate(c.width / 2, c.height / 2); x.rotate(tour * Math.PI / 2); x.imageSmoothingQuality = 'high'; x.drawImage(src, -W * k / 2, -H * k / 2, W * k, H * k); x.setTransform(1, 0, 0, 1, 0, 0);
-  const p = toile(Math.max(8, c.width / 28), Math.max(8, c.height / 28)), y = p.getContext('2d', { willReadFrequently: true });
-  y.imageSmoothingQuality = 'high'; y.drawImage(c, 0, 0, p.width, p.height);
-  const d = x.getImageData(0, 0, c.width, c.height), a = d.data, f = y.getImageData(0, 0, p.width, p.height).data, w = p.width, hh = p.height;
-  const g = new Float32Array(w * hh); for (let i = 0; i < g.length; i++) g[i] = f[i * 4] * .3 + f[i * 4 + 1] * .59 + f[i * 4 + 2] * .11;
-  const m = new Float32Array(g.length); // le plus clair du voisinage = le papier
-  for (let j = 0; j < hh; j++) for (let i = 0; i < w; i++) { let v = 0; for (let b = -2; b <= 2; b++) for (let e = -2; e <= 2; e++) { const q = Math.min(hh - 1, Math.max(0, j + b)) * w + Math.min(w - 1, Math.max(0, i + e)); if (g[q] > v) v = g[q]; } m[j * w + i] = v; }
-  for (let j = 0; j < c.height; j++) { const fy = Math.min(hh - 1.001, j / c.height * hh), jy = fy | 0, ty = fy - jy, jz = Math.min(hh - 1, jy + 1);
-    for (let i = 0; i < c.width; i++) { const fx = Math.min(w - 1.001, i / c.width * w), ix = fx | 0, tx = fx - ix, iz = Math.min(w - 1, ix + 1);
-      const fond = (m[jy * w + ix] * (1 - tx) + m[jy * w + iz] * tx) * (1 - ty) + (m[jz * w + ix] * (1 - tx) + m[jz * w + iz] * tx) * ty;
-      const q = (j * c.width + i) * 4, v = a[q] * .3 + a[q + 1] * .59 + a[q + 2] * .11, r = Math.max(0, Math.min(255, (v / Math.max(40, fond) - .28) / .6 * 255));
-      a[q] = a[q + 1] = a[q + 2] = r; } }
-  x.putImageData(d, 0, 0); return c;
+/* ---------- Lecture ---------- */
+let fil = null, repos;
+export function lignesDe(c, dire = () => {}, signal, max) { // les lignes d'une page à plat, avec leurs mots
+  clearTimeout(repos); fil ||= new Worker('/ocr-travail.js', { type: 'module' });
+  return new Promise(async (ok, non) => {
+    const finir = () => { signal?.removeEventListener('abort', arret); repos = setTimeout(() => { fil?.terminate(); fil = null; }, 45000); }; // rend la mémoire
+    const arret = () => { fil?.terminate(); fil = null; finir(); non(new DOMException('', 'AbortError')); }; signal?.addEventListener('abort', arret);
+    fil.onmessage = e => { const m = e.data; if (m.fini) { finir(); ok(m.fini); } else if (m.erreur) { finir(); console.warn(m.erreur); non(new Error('Cette page n’a pas pu être lue. Fermez d’autres programmes, puis réessayez.')); } else if (m.etape === 'texte') dire(`Lecture du texte, ligne ${m.fait} sur ${m.n}…`); };
+    fil.onerror = e => { finir(); console.warn(e.message); non(new Error('La lecture des photos n’a pas pu démarrer. Réinstallez Calque.')); };
+    const image = await createImageBitmap(c); fil.postMessage({ image, max }, [image]);
+  });
 }
 
-function lignesTsv(tsv) {
-  const lignes = []; let id = '', cour = null;
-  for (const l of tsv.split('\n').slice(1)) {
-    const c = l.split('\t'); if (c.length < 12 || c[0] !== '5') continue;
-    const t = c.slice(11).join('\t').trim(); if (!t) continue;
-    const k = c.slice(1, 5).join('.');
-    if (k !== id) { cour = { bloc: c[2] + '.' + c[3], mots: [] }; lignes.push(cour); id = k; }
-    cour.mots.push({ t, conf: +c[10], x: +c[6], y: +c[7], l: +c[8], h: +c[9] });
+// Remet les lignes dans l'ordre de lecture
+export function composer(L) {
+  if (!L.length) return { texte: '', mots: [], conf: 0 };
+  const rangs = [], med = [...L].map(l => l.h).sort((a, b) => a - b)[L.length >> 1];
+  for (const l of [...L].sort((a, b) => a.x - b.x)) {
+    let r = null, d = 1e9; for (const q of rangs) { const f = q.at(-1), e = Math.abs(f.yd - l.yg); if (l.x > f.x1 - med && e < Math.min(f.h, l.h) * .55 && e < d) { d = e; r = q; } }
+    r ? r.push(l) : rangs.push([l]);
   }
-  return lignes;
+  rangs.sort((a, b) => a[0].yg - b[0].yg);
+  let texte = '', prec = null; const mots = [];
+  for (const r of rangs) {
+    if (prec && r[0].yg - prec > med * 2.4) texte += '\n'; prec = r[0].yg;
+    r.forEach((l, i) => { if (i) texte += l.x - r[i - 1].x1 > med * 3 ? '   ' : ' '; l.mots.forEach((m, k) => { if (k) texte += ' '; m.t = m.t.replace(/^(\D*\d{1,3})\.(\d{1,2})(?=\D*$)/, '$1,$2'); mots.push({ ...m, pos: texte.length, avant: texte.slice(-14) }); texte += m.t; }); });
+    texte += '\n';
+  }
+  return { texte: texte.trim(), mots, conf: L.reduce((s, l) => s + l.conf * l.mots.length, 0) / L.reduce((s, l) => s + l.mots.length, 0) * 100 };
 }
 
-async function reconnaitre(c, psm, signal) {
-  const blob = await new Promise(r => c.toBlob(r, 'image/png'));
-  const { tsv } = await api('photo?psm=' + psm, blob, 'POST', signal), L = lignesTsv(tsv), m = L.flatMap(l => l.mots);
-  // Note : ce qui ressemble à de vrais mots, lus avec assurance
-  const bons = m.filter(x => x.conf > 65 && /^[\p{L}\d.,:;()'’/%-]{2,}$/u.test(x.t)).reduce((s, x) => s + x.t.length * x.conf / 100, 0);
-  return { L, conf: m.length ? m.reduce((s, x) => s + x.conf, 0) / m.length : 0, bons };
-}
 // Le bord de la feuille laisse parfois un trait : on blanchit une fine marge
 const enToile = d => { const c = toile(d.width, d.height), x = c.getContext('2d'), m = Math.round(Math.min(d.width, d.height) * .012); x.putImageData(d, 0, 0); x.lineWidth = m * 2; x.strokeStyle = '#fff'; x.strokeRect(0, 0, d.width, d.height); return c; };
 function pivoter(src, tour, large) {
@@ -54,26 +45,13 @@ function pivoter(src, tour, large) {
 
 // cadre : { coins, plis, tour } posé par l'utilisateur, ou rien pour une page déjà à plat
 export async function lireImage(image, cadre, dire = () => {}, signal) {
-  let tour = cadre?.tour || 0;
-  const plat = cadre?.coins ? enToile(redresser(image, cadre.coins, cadre.plis)) : null;
-  const page = t => plat ? pivoter(plat, t, 2480) : nettoyer(image, t);
-  dire('Lecture du texte…');
-  let c = page(tour), r = await reconnaitre(c, 4, signal);
-  if (r.conf < 50) { // peut-être à l'envers ou couchée
-    for (const t of [2, 1, 3]) { dire('La page semble tournée, nouvel essai…'); const c2 = page((tour + t) % 4), r2 = await reconnaitre(c2, 4, signal); if (r2.bons > r.bons * 1.5) { c = c2; r = r2; if (r.conf > 70) { tour = (tour + t) % 4; break; } } }
-  }
-  if (r.conf < 84) { // mise en page difficile : une autre façon de découper la page
-    dire('Deuxième lecture, pour être plus sûr…'); const r2 = await reconnaitre(c, 6, signal); if (r2.bons > r.bons * 1.04) r = r2;
-  }
-  let texte = '', bloc = null, prec = null; const mots = [];
-  for (const l of r.L) {
-    if (l.mots.every(m => m.conf < 30) || l.mots.length === 1 && /^[^\d]$/.test(l.mots[0].t)) continue; // taches et traits
-    const suite = prec && !/[.:;!?]$/.test(prec.mots.at(-1).t) && /^[\p{Ll}\d(]/u.test(l.mots[0].t);
-    if (bloc !== null && l.bloc !== bloc && !suite) texte += '\n'; bloc = l.bloc; prec = l;
-    l.mots.forEach((m, i) => { if (i) texte += ' '; mots.push({ ...m, pos: texte.length, avant: texte.slice(-14) }); texte += m.t; });
-    texte += '\n';
-  }
-  return { texte: texte.trim(), mots, conf: r.conf, apercu: c.toDataURL('image/jpeg', .82), toile: c, image, cadre: { ...(cadre || {}), tour }, ocr: true };
+  let tour = cadre?.tour || 0; dire('Mise à plat de la page…'); await new Promise(r => setTimeout(r, 20));
+  const plat = cadre?.coins ? enToile(redresser(image, cadre.coins)) : null, page = t => pivoter(plat || image, t, 2480);
+  // Un coup d'œil à quelques lignes dit si la page est dans le bon sens
+  const vite = async t => { const l = (await lignesDe(page(t), () => {}, signal, 7)).filter(x => x.mots.length); return l.length ? l.reduce((s, x) => s + x.conf, 0) / l.length * Math.min(1, l.reduce((s, x) => s + x.x1 - x.x, 0) / l.reduce((s, x) => s + x.h, 0) / 12) : 0; };
+  let note = await vite(tour); if (note < .9) for (const t of [2, 1, 3]) { dire('Recherche du sens de la page…'); const n = await vite((tour + t) % 4); if (n > note + .06) { note = n; tour = (tour + t) % 4; if (n > .93) break; } }
+  const c = page(tour), r = composer(await lignesDe(c, dire, signal));
+  return { ...r, apercu: c.toDataURL('image/jpeg', .82), toile: c, image, cadre: { ...(cadre || {}), tour }, ocr: true };
 }
 
 // Remet les morceaux de texte d'un PDF en lignes

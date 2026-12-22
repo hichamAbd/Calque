@@ -282,8 +282,8 @@ async function formulaire(z, { texte, pages, ex }) {
   };
   let chiffres = null;
   if (ocr) {
-    const { aRelire } = await import('./lecture.js'), l = aRelire(pages), flou = pages.some(p => p.ocr && p.conf < 72);
-    chiffres = h('section.chiffres.feuille', h('h2', 'Vérifiez les chiffres'), h('p.doux', { style: 'margin-top:6px' }, 'En haut, l’image de la page. En dessous, ce que Calque a lu. Corrigez ce qui est différent.', flou ? ' Calque a eu du mal à lire cette photo. Recadrez-la, ou reprenez-la à plat et en pleine lumière.' : ''),
+    const { aRelire } = await import('./lecture.js'), l = aRelire(pages), flou = pages.some(p => p.ocr && p.conf < 93);
+    chiffres = h('section.chiffres.feuille', h('h2', 'Vérifiez les chiffres'), h('p.doux', { style: 'margin-top:6px' }, 'En haut, l’image de la page. En dessous, ce que Calque a lu. Corrigez ce qui est différent.', flou ? ' Cette photo est difficile à lire : certains mots peuvent être faux. Si vous pouvez, reprenez-la de plus près, sans bouger et en pleine lumière.' : ''),
       h('.gr', l.map(m => { let val = m.t; return h('.chiffre' + (m.doute ? '.dou' : ''), h('img', { src: m.img, alt: 'Extrait de la page' }), h('input', { value: m.t, spellcheck: 'false', autocomplete: 'off', 'aria-label': 'Valeur lue', onchange: e => {
         const n = e.target.value.trim(); if (!n || n === val) return; const ctx = m.avant + val; let p = ta.value.indexOf(ctx); if (p >= 0) p += m.avant.length; else p = ta.value.indexOf(val);
         if (p < 0) return annoncer('Corrigez aussi ce chiffre dans le texte.'); ta.value = ta.value.slice(0, p) + n + ta.value.slice(p + val.length); val = n; deviner(); } })); })),
