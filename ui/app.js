@@ -98,7 +98,7 @@ function corps(L) {
   }
   const s = svg(`<svg viewBox="28 0 244 584" class="corps" role="group" aria-label="Où se trouvent les éléments, corps vu de face">${CORPS}<text class="cote" x="92" y="576" text-anchor="middle">côté droit</text><text class="cote" x="208" y="576" text-anchor="middle">côté gauche</text></svg>`);
   for (const q of pts) {
-    const g = svg(`<svg><g class="pt ${COUL[q.d.classe]}${q.d.classe === 'disparu' ? ' vide' : ''}" tabindex="0" role="button"><circle class="zone" cx="${q.cx}" cy="${q.cy}" r="${Math.max(q.r, 15)}"/>${q.av ? `<circle class="avant" cx="${q.cx}" cy="${q.cy}" r="${q.av}"/>` : ''}<circle class="rond" cx="${q.cx}" cy="${q.cy}" r="${q.r}"/><text x="${q.cx}" y="${q.cy + 4}" text-anchor="middle">${q.n}</text></g></svg>`).firstElementChild;
+    const g = svg(`<svg><g class="pt ${COUL[q.d.classe]}${q.d.classe === 'disparu' ? ' parti' : ''}" tabindex="0" role="button"><circle class="zone" cx="${q.cx}" cy="${q.cy}" r="${Math.max(q.r, 15)}"/>${q.av ? `<circle class="avant" cx="${q.cx}" cy="${q.cy}" r="${q.av}"/>` : ''}<circle class="rond" cx="${q.cx}" cy="${q.cy}" r="${q.r}"/><text x="${q.cx}" y="${q.cy + 4}" text-anchor="middle">${q.n}</text></g></svg>`).firstElementChild;
     g.setAttribute('aria-label', `${q.n}. ${q.d.nom} ${q.d.ou} ${q.d.verbe}`); g.dataset.n = q.n; if (ouvert === q.p.id) g.classList.add('choisi');
     const f = () => ouvrir(q.p.id); g.onclick = f; g.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); f(); } };
     g.onpointerenter = () => lier(q.n, true); g.onpointerleave = () => lier(q.n, false); s.append(g);
@@ -106,7 +106,12 @@ function corps(L) {
   return s;
 }
 const lier = (n, oui) => document.querySelectorAll(`[data-n="${n}"]`).forEach(e => e.classList.toggle('vise', oui));
-function ouvrir(id) { const y = scrollY; ouvert = ouvert === id ? null : id; peindre(); scrollTo(0, y); lancerIA(); if (ouvert && innerWidth < 860) document.querySelector('.cote-recit')?.scrollIntoView(); }
+let avantDetail = 0;
+function ouvrir(id) {
+  if (!ouvert) avantDetail = scrollY; ouvert = ouvert === id ? null : id; peindre(); lancerIA();
+  const z = document.querySelector(innerWidth < 860 ? '.cote-recit' : '.scene-corps'); // le détail commence en haut ; au retour, on retrouve sa place
+  if (!ouvert) scrollTo(0, avantDetail); else if (z) { const t = z.getBoundingClientRect().top + scrollY - 84; if (scrollY > t || innerWidth < 860) scrollTo(0, t); }
+}
 
 function etatExamen(id) { // l'état vu depuis cet examen : on ne regarde que lui et les précédents
   const i = suivi.tries.findIndex(r => r.id === id), T = suivi.tries.slice(0, i + 1), s = i === suivi.tries.length - 1 ? suivi : M.suivre(T, doc().decisions);
@@ -116,7 +121,7 @@ function etatExamen(id) { // l'état vu depuis cet examen : on ne regarde que lu
 function ligne(x) {
   const { d } = x;
   return h('button.fait', { type: 'button', 'data-n': x.n, onclick: () => ouvrir(x.p.id), onpointerenter: () => lier(x.n, true), onpointerleave: () => lier(x.n, false) },
-    h('span.num.' + COUL[d.classe] + (d.classe === 'disparu' ? '.vide' : ''), RE.place(d.lieu) && d.classe !== 'absent' ? x.n : '·'),
+    h('span.num.' + COUL[d.classe] + (d.classe === 'disparu' ? '.parti' : ''), RE.place(d.lieu) && d.classe !== 'absent' ? x.n : '·'),
     h('span', `${d.nom}${d.ou ? ' ' + d.ou : ''} `, d.verbe && h('b.' + COUL[d.classe], d.verbe), d.chiffres.length ? h('span.ch', d.chiffres.join(', ')) : null));
 }
 const petitTitre = t => h('h3.pt3', t);
@@ -213,7 +218,7 @@ function vueRapport() {
 function simpleSansIA(r, p) {
   const out = [];
   for (const f of M.analyser(r).filter(f => f.phrase[0] === p[0])) {
-    const n = M.typeDe(f.type).nom, g = GLOSSAIRE.find(x => x.t.toLowerCase() === ({ ganglion: 'adénopathie', lithiase: 'lithiase', stenose: 'sténose', lytique: 'lytique' }[f.type] || n.toLowerCase()));
+    const n = M.typeDe(f.type).nom, g = GLOSSAIRE.find(x => x.t.toLowerCase() === ({ lithiase: 'lithiase', stenose: 'sténose', lytique: 'lytique' }[f.type] || n.toLowerCase()));
     if (f.nie) { out.push(`Le radiologue écrit qu’il n’y en a pas : ${n.toLowerCase()}${f.site ? ' ' + RE.ou(f) : ''}.`); continue; }
     out.push(f.type === 'foyer' ? 'Une zone qui retient plus de produit que les tissus voisins : elle « s’allume » sur l’image.' : g ? `${n} : ${g.s.charAt(0).toLowerCase() + g.s.slice(1)}` : `${n}${f.site ? ' ' + RE.ou(f) : ''}.`);
   }

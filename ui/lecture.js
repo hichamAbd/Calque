@@ -45,7 +45,8 @@ async function reconnaitre(c, psm, signal) {
   const bons = m.filter(x => x.conf > 65 && /^[\p{L}\d.,:;()'’/%-]{2,}$/u.test(x.t)).reduce((s, x) => s + x.t.length * x.conf / 100, 0);
   return { L, conf: m.length ? m.reduce((s, x) => s + x.conf, 0) / m.length : 0, bons };
 }
-const enToile = d => { const c = toile(d.width, d.height); c.getContext('2d').putImageData(d, 0, 0); return c; };
+// Le bord de la feuille laisse parfois un trait : on blanchit une fine marge
+const enToile = d => { const c = toile(d.width, d.height), x = c.getContext('2d'), m = Math.round(Math.min(d.width, d.height) * .012); x.putImageData(d, 0, 0); x.lineWidth = m * 2; x.strokeStyle = '#fff'; x.strokeRect(0, 0, d.width, d.height); return c; };
 function pivoter(src, tour, large) {
   const q = tour % 2, k = Math.min(1.6, large / (q ? src.height : src.width)), c = toile((q ? src.height : src.width) * k, (q ? src.width : src.height) * k), x = c.getContext('2d');
   x.imageSmoothingQuality = 'high'; x.translate(c.width / 2, c.height / 2); x.rotate(tour * Math.PI / 2); x.scale(k, k); x.drawImage(src, -src.width / 2, -src.height / 2); return c;
@@ -66,7 +67,7 @@ export async function lireImage(image, cadre, dire = () => {}, signal) {
   }
   let texte = '', bloc = null, prec = null; const mots = [];
   for (const l of r.L) {
-    if (l.mots.every(m => m.conf < 30)) continue; // taches et traits
+    if (l.mots.every(m => m.conf < 30) || l.mots.length === 1 && /^[^\d]$/.test(l.mots[0].t)) continue; // taches et traits
     const suite = prec && !/[.:;!?]$/.test(prec.mots.at(-1).t) && /^[\p{Ll}\d(]/u.test(l.mots[0].t);
     if (bloc !== null && l.bloc !== bloc && !suite) texte += '\n'; bloc = l.bloc; prec = l;
     l.mots.forEach((m, i) => { if (i) texte += ' '; mots.push({ ...m, pos: texte.length, avant: texte.slice(-14) }); texte += m.t; });
@@ -127,7 +128,8 @@ export function aRelire(pages) {
     const a = p.mots[i - 1], b = p.mots[i + 1], memeL = q => q && Math.abs(q.y - m.y) < m.h;
     const x0 = Math.max(0, (memeL(a) ? a.x : m.x) - 6), x1 = Math.min(p.toile.width, (memeL(b) ? b.x + b.l : m.x + m.l) + 6), y0 = Math.max(0, m.y - 9), hh = m.h + 18;
     const c = toile(x1 - x0, hh); c.getContext('2d').drawImage(p.toile, x0, y0, x1 - x0, hh, 0, 0, x1 - x0, hh);
-    out.push({ page: n, t: m.t, doute: m.conf < 80, img: c.toDataURL(), avant: m.avant, ordre: i });
+    const [, tete, coeur] = /^([^\d]*)(.*?)[.,;:)]*$/.exec(m.t); // sans la ponctuation autour
+    out.push({ page: n, t: coeur, doute: m.conf < 80, img: c.toDataURL(), avant: m.avant + tete, ordre: i });
   }));
   return out.slice(0, 60);
 }

@@ -91,7 +91,7 @@ try:
     vrais = [(520, 610), (2440, 420), (2790, 3420), (260, 3560)]; photo('/tmp/a2.png', '/tmp/a2.jpg', vrais); photo('/tmp/a2.png', '/tmp/a2b.jpg', [(2790, 3420), (260, 3560), (520, 610), (2440, 420)])
     g.locator('.arret.plus').click(); g.set_input_files('input[type=file]', '/tmp/a2.jpg'); g.wait_for_selector('.scene'); g.wait_for_timeout(400); cap('07-coins')
     ok('a trouvé les bords' in txt(), 'bords de la feuille trouvés')
-    bx = g.locator('.scene canvas').first.bounding_box(); s = min((bx['width'] - 44) / 3000, (bx['height'] - 44) / 4000); ox, oy = bx['x'] + (bx['width'] - 3000 * s) / 2, bx['y'] + (bx['height'] - 4000 * s) / 2
+    ok(g.locator('text=C’est droit, continuer').bounding_box()['y'] < 820, 'bouton visible sans défiler'); bx = g.locator('.scene canvas').first.bounding_box(); s = min((bx['width'] - 44) / 3000, (bx['height'] - 44) / 4000); ox, oy = bx['x'] + (bx['width'] - 3000 * s) / 2, bx['y'] + (bx['height'] - 4000 * s) / 2
     g.mouse.move(ox + 520 * s, oy + 610 * s); g.mouse.down(); g.mouse.move(ox + 700 * s, oy + 800 * s, steps=4); cap('08-loupe'); ok(g.locator('.loupe').is_visible(), 'loupe pendant le déplacement'); g.mouse.up(); g.click('text=Remettre les bords trouvés')
     g.click('text=C’est droit, continuer'); g.wait_for_selector('.chiffres', timeout=120000); lu = g.input_value('textarea'); open(S + '/ocr.txt', 'w').write(lu); cap('09-verifier', True)
     sim = difflib.SequenceMatcher(None, ' '.join(t2.split()), ' '.join(lu.split()), autojunk=False).ratio(); ok(sim > .97, f'photo de travers : {sim:.1%} du texte juste'); ok(g.input_value('input[type=date]') == '2026-09-15', 'photo : date trouvée')

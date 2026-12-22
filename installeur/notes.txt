@@ -1,1 +1,1 @@
-Prévient quand il reste trop peu de mémoire libre pour l'IA.
+Nouvel écran : le corps et la frise racontent chaque examen, les photos se redressent, et Calque ne relie que ce qui est sûr.

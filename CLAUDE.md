@@ -6,20 +6,21 @@ Appli Windows en français, pour une personne, sur un PC de 8 Go sans carte grap
 ## Décisions prises (ne pas redemander)
 - PC seulement, pas d'accès depuis l'iPhone. Une seule personne. Mot de passe à l'ouverture.
 - Explications : mots simples d'abord, détail au clic. Interface en français.
-- Look « Papier calque » : blanc froid, bleu encre, feuilles translucides, titres en Lora, texte en Inter. Clair et sombre suivent Windows. Les cercles superposés montrent les tailles à l'échelle : c'est la signature de l'appli.
+- Look « Papier calque » : blanc froid, bleu encre, feuilles translucides, titres en Lora, texte en Inter. Clair et sombre suivent Windows. Un seul écran principal, choisi par le propriétaire (décembre 2026) : la frise des examens en haut, le corps à gauche avec des ronds numérotés, le récit de l'examen à droite. Le rond pointillé montre la taille d'avant.
 - **Pas de sauvegarde sur GitHub**, contrairement à ses autres applis : les comptes rendus ne quittent jamais le PC. Les fichiers d'origine sont la sauvegarde.
 - Jamais de vrai compte rendu dans ce dépôt public.
 
 ## Sûreté : à ne pas affaiblir
 - Le code compare et calcule, jamais l'IA. L'IA ne fait que redire un passage ou proposer des questions.
 - `verifier()` dans `ui/engine/ia.js` refuse une réponse qui ajoute un chiffre, un organe, un mot grave ou rassurant, ou qui inverse le sens. Les modèles se trompent vraiment d'organe (« lobe supérieur droit » devenait « foie »). Après deux refus, l'appli montre le glossaire.
-- La phrase du radiologue est toujours à côté de l'explication. « Non mentionné » n'est jamais « disparu ». En cas de doute sur un lien, on demande.
+- La phrase du radiologue est toujours à un clic de l'explication. « Non cité » n'est jamais « disparu ».
+- Le propriétaire s'est perdu dans la première version : trop de groupes, des questions « À confirmer », des liens faux. Donc : jamais de question posée d'office, on ne relie que si c'est sûr (`sur()` et `preuve()` dans `moteur.js`), et on peut séparer ou relier à la main dans le détail.
 - Photos : l'utilisateur doit vérifier les chiffres avant d'enregistrer.
 - La fenêtre Edge est lancée avec un faux proxy, donc elle ne peut joindre que Calque. Correcteur d'orthographe coupé dans les champs, car celui d'Edge peut envoyer le texte.
 
 ## Où est quoi
 - `main.go`, `coffre.go` (chiffrement), `ia.go` (téléchargement et llama-server), `photo.go` (Tesseract), `maj.go`, `sys_windows.go`. Go, bibliothèque standard seulement.
-- `ui/` : l'écran, HTML/CSS/JS sans étape de construction, intégré au programme. `ui/engine/lexique.js` : anomalies, zones, glossaire. `ui/engine/moteur.js` : lecture et suivi.
+- `ui/` : l'écran, HTML/CSS/JS sans étape de construction, intégré au programme. `ui/engine/lexique.js` : anomalies, zones, glossaire. `ui/engine/moteur.js` : lecture et suivi. `ui/engine/recit.js` : phrases simples et place sur le corps. `ui/coins.js` et `ui/redressement.js` : cadrer et redresser une photo, repris de Pocket Scanner.
 - `modele.json` : le modèle d'IA et son empreinte. `installeur/versions.sh` : versions figées des moteurs.
 
 ## Essais
