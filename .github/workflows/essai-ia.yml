@@ -12,10 +12,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { nom: medgemma2-q4, depot: unsloth/medgemma-2-E4B-it-GGUF, motif: 'Q4_K_M\.gguf$' }
-          - { nom: medgemma2-q3, depot: unsloth/medgemma-2-E4B-it-GGUF, motif: 'Q3_K_M\.gguf$' }
-          - { nom: gemma4-e4b-q4, depot: unsloth/gemma-4-E4B-it-GGUF, motif: 'Q4_K_M\.gguf$' }
-          - { nom: gemma4-e2b-q4, depot: unsloth/gemma-4-E2B-it-GGUF, motif: 'Q4_K_M\.gguf$' }
+          - { nom: medgemma2-q4, depot: unsloth/medgemma-2-E4B-it-GGUF, motif: 'Q4_K_M[.]gguf$' }
+          - { nom: medgemma2-q3, depot: unsloth/medgemma-2-E4B-it-GGUF, motif: 'Q3_K_M[.]gguf$' }
+          - { nom: gemma4-e4b-q4, depot: unsloth/gemma-4-E4B-it-GGUF, motif: 'Q4_K_M[.]gguf$' }
+          - { nom: gemma4-e2b-q4, depot: unsloth/gemma-4-E2B-it-GGUF, motif: 'Q4_K_M[.]gguf$' }
     steps:
       - uses: actions/checkout@v4
       - name: Fichiers disponibles
