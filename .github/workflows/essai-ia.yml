@@ -12,8 +12,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { nom: medgemma2-q4, depot: unsloth/medgemma-2-E4B-it-GGUF, motif: 'Q4_K_M[.]gguf$' }
-          - { nom: medgemma2-q3, depot: unsloth/medgemma-2-E4B-it-GGUF, motif: 'Q3_K_M[.]gguf$' }
+          - { nom: medgemma2-q4, depot: unsloth/medgemma-2-E4B-it-GGUF, motif: 'UD-Q4_K_XL[.]gguf$' }
+          - { nom: medgemma2-q2, depot: unsloth/medgemma-2-E4B-it-GGUF, motif: 'UD-Q2_K_XL[.]gguf$' }
           - { nom: gemma4-e4b-q4, depot: unsloth/gemma-4-E4B-it-GGUF, motif: 'Q4_K_M[.]gguf$' }
           - { nom: gemma4-e2b-q4, depot: unsloth/gemma-4-E2B-it-GGUF, motif: 'Q4_K_M[.]gguf$' }
     steps:
@@ -28,9 +28,12 @@ jobs:
       - name: llama.cpp
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
-          gh release view -R ggml-org/llama.cpp --json tagName,assets --jq '.tagName, (.assets[]|select(.name|test("cpu|ubuntu-x64"))|"\(.name) \(.size) \(.digest)")'
-          gh release download -R ggml-org/llama.cpp -p '*bin-ubuntu-x64.tar.gz' -O l.tgz && mkdir l && tar xzf l.tgz -C l
-          curl -fL --retry 3 -o m.gguf "https://huggingface.co/${{ matrix.depot }}/resolve/$S/$F"
+          gh api "repos/ggml-org/llama.cpp/releases?per_page=30" > r.json
+          jq -r '.[]|"\(.tag_name) \(.published_at) \(.assets|length)"' r.json | head -12
+          jq -r '[.[]|select(.assets|length>5)][0].assets[]|"\(.name) \(.size) \(.digest)"' r.json
+          U=$(jq -r '[.[].assets[]|select(.name|test("ubuntu.*x64"))|select(.name|test("vulkan|cuda|hip|rocm|sycl|openvino";"i")|not)|.browser_download_url][0]' r.json); echo "$U"
+          curl -fsL "$U" -o l.tgz && mkdir l && (tar xzf l.tgz -C l || unzip -q l.tgz -d l); find l | grep -iE 'llama[^/]*$' | head -40
+          curl -fsSL --retry 3 -o m.gguf "https://huggingface.co/${{ matrix.depot }}/resolve/$S/$F"
       - name: Essai
         run: |
           B=$(find l -name llama-server | head -1); chmod +x $B; export LD_LIBRARY_PATH=$(dirname $B)

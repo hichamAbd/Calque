@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as M from '../ui/engine/moteur.js';
-const lire = n => { const texte = readFileSync(new URL(`rapports/${n}.txt`, import.meta.url), 'utf8'); return { id: n, texte, date: M.devinerDate(texte), examen: M.devinerExamen(texte) }; };
+const lire = n => { const texte = readFileSync(new URL(`../ui/exemple/${n}.txt`, import.meta.url), 'utf8'); return { id: n, texte, date: M.devinerDate(texte), examen: M.devinerExamen(texte) }; };
 const R = ['a1', 'a2', 'a3'].map(lire);
 const de = (s, k) => { const f = M.analyser({ id: 'x', texte: 'RÉSULTATS :\n' + s }).filter(x => !x.nie); return k === undefined ? f : f[k]; };
 export const voir = () => { for (const r of R) { console.log('\n==', r.id, r.date, r.examen, M.scores(r.texte).map(s => s.nom + ' ' + s.val)); for (const f of M.analyser(r)) console.log(f.nie ? ' NIE' : ' ', f.type, '|', f.site, f.cote, f.detail, '|', f.mmAvant, '→', f.mm, 'mm |', f.suvAvant, '→', f.suv, '|', f.dit, f.aussi ? '+concl' : ''); }
