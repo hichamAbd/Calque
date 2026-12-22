@@ -44,14 +44,15 @@ function pivoter(src, tour, large) {
 }
 
 // cadre : { coins, plis, tour } posé par l'utilisateur, ou rien pour une page déjà à plat
+export const mettreAPlat = (image, coins) => enToile(redresser(image, coins));
 export async function lireImage(image, cadre, dire = () => {}, signal) {
   let tour = cadre?.tour || 0; dire('Mise à plat de la page…'); await new Promise(r => setTimeout(r, 20));
-  const plat = cadre?.coins ? enToile(redresser(image, cadre.coins)) : null, page = t => pivoter(plat || image, t, 2480);
+  const plat = cadre?.plat || (cadre?.coins ? mettreAPlat(image, cadre.coins) : null), page = t => pivoter(plat || image, t, 2480);
   // Un coup d'œil à quelques lignes dit si la page est dans le bon sens
   const vite = async t => { const l = (await lignesDe(page(t), () => {}, signal, 7)).filter(x => x.mots.length); return l.length ? l.reduce((s, x) => s + x.conf, 0) / l.length * Math.min(1, l.reduce((s, x) => s + x.x1 - x.x, 0) / l.reduce((s, x) => s + x.h, 0) / 12) : 0; };
   let note = await vite(tour); if (note < .9) for (const t of [2, 1, 3]) { dire('Recherche du sens de la page…'); const n = await vite((tour + t) % 4); if (n > note + .06) { note = n; tour = (tour + t) % 4; if (n > .93) break; } }
   const c = page(tour), r = composer(await lignesDe(c, dire, signal));
-  return { ...r, apercu: c.toDataURL('image/jpeg', .82), toile: c, image, cadre: { ...(cadre || {}), tour }, ocr: true };
+  return { ...r, apercu: c.toDataURL('image/jpeg', .82), toile: c, image, cadre: { ...(cadre || {}), tour, plat: null }, ocr: true };
 }
 
 // Remet les morceaux de texte d'un PDF en lignes

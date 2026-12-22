@@ -93,9 +93,11 @@ try:
     vrais = [(520, 610), (2440, 420), (2790, 3420), (260, 3560)]; photo('/tmp/a2.png', '/tmp/a2.jpg', vrais); photo('/tmp/a2.png', '/tmp/a2b.jpg', [(2790, 3420), (260, 3560), (520, 610), (2440, 420)])
     g.locator('.arret.plus').click(); g.set_input_files('input[type=file]', '/tmp/a2.jpg'); g.wait_for_selector('.scene'); g.wait_for_timeout(400); cap('07-coins')
     ok('a trouvé les bords' in txt(), 'bords de la feuille trouvés')
-    ok(g.locator('text=C’est droit, continuer').bounding_box()['y'] < 820, 'bouton visible sans défiler'); bx = g.locator('.scene canvas').first.bounding_box(); s = min((bx['width'] - 44) / 3000, (bx['height'] - 44) / 4000); ox, oy = bx['x'] + (bx['width'] - 3000 * s) / 2, bx['y'] + (bx['height'] - 4000 * s) / 2
+    ok(g.locator('text=Voir le résultat').bounding_box()['y'] < 820, 'bouton visible sans défiler'); bx = g.locator('.scene canvas').first.bounding_box(); s = min((bx['width'] - 44) / 3000, (bx['height'] - 44) / 4000); ox, oy = bx['x'] + (bx['width'] - 3000 * s) / 2, bx['y'] + (bx['height'] - 4000 * s) / 2
     g.mouse.move(ox + 520 * s, oy + 610 * s); g.mouse.down(); g.mouse.move(ox + 700 * s, oy + 800 * s, steps=4); cap('08-loupe'); ok(g.locator('.loupe').is_visible(), 'loupe pendant le déplacement'); g.mouse.up(); g.click('text=Remettre les bords trouvés')
-    g.click('text=C’est droit, continuer'); g.wait_for_selector('.chiffres', timeout=240000); lu = g.input_value('textarea'); open(S + '/ocr.txt', 'w').write(lu); cap('09-verifier', True)
+    g.click('text=Voir le résultat'); g.wait_for_selector('.plat'); cap('08b-plat'); ok(g.locator('text=C’est bon, lire la page').bounding_box()['y'] < 820, 'résultat montré avant la lecture')
+    g.click('.plat'); cap('08c-pres'); g.click('text=Voir toute la page'); av = g.evaluate("document.querySelector('.plat canvas').width"); g.click('text=Tourner'); ok(g.evaluate("document.querySelector('.plat canvas').width") > av, 'résultat tourné'); [g.click('text=Tourner') for _ in range(3)]
+    g.click('text=Replacer les coins'); g.wait_for_selector('.scene'); g.wait_for_timeout(300); cap('08d-retour'); g.click('text=Voir le résultat'); g.click('text=C’est bon, lire la page'); g.wait_for_selector('.chiffres', timeout=240000); lu = g.input_value('textarea'); open(S + '/ocr.txt', 'w').write(lu); cap('09-verifier', True)
     sim = difflib.SequenceMatcher(None, ' '.join(t2.split()), ' '.join(lu.split()), autojunk=False).ratio(); ok(sim > .97, f'photo de travers : {sim:.1%} du texte juste'); ok(g.input_value('input[type=date]') == '2026-09-15', 'photo : date trouvée')
     g.click('text=Enregistrer'); ok('Vérifiez' in g.locator('.pied .err').inner_text(), 'photo : vérification obligatoire'); g.click('text=J’ai vérifié ces chiffres'); g.click('text=Enregistrer'); g.wait_for_selector('.scene-corps')
     ok('22 → 9 mm' in txt(), 'comparaison PDF puis photo')
@@ -104,7 +106,7 @@ try:
     g.click('text=Retour à l’examen'); g.click('text=Supprimer'); g.click('text=Annuler'); ok(g.locator('.arret').count() == 3, 'suppression annulée')
     g.click('.haut >> text=Questions'); g.click('text=Proposer des questions'); g.click('text=Demander d’autres idées'); g.wait_for_timeout(1500); cap('11-questions')
     # Une photo à l'envers
-    g.click('.haut >> text=Examens'); g.locator('.arret.plus').click(); g.set_input_files('input[type=file]', '/tmp/a2b.jpg'); g.wait_for_selector('.scene'); g.click('text=C’est droit, continuer'); g.wait_for_selector('.chiffres', timeout=300000)
+    g.click('.haut >> text=Examens'); g.locator('.arret.plus').click(); g.set_input_files('input[type=file]', '/tmp/a2b.jpg'); g.wait_for_selector('.scene'); g.click('text=Voir le résultat'); g.click('text=C’est bon, lire la page'); g.wait_for_selector('.chiffres', timeout=300000)
     lu = g.input_value('textarea'); sim = difflib.SequenceMatcher(None, ' '.join(t2.split()), ' '.join(lu.split()), autojunk=False).ratio(); ok(sim > .97, f'photo à l’envers : {sim:.1%} du texte juste'); g.click('.pied >> text=Annuler')
     g.click('.haut >> text=Verrouiller'); g.wait_for_selector('text=Mot de passe oublié'); g.fill('#a', 'faux mot'); g.click('button:text-is("Ouvrir")'); attendre(g, "document.querySelector('.err').innerText"); g.fill('#a', 'motdepasse1'); g.click('button:text-is("Ouvrir")'); g.wait_for_selector('.scene-corps'); ok(True, 'verrouillage et réouverture')
     brut = open(D + '/calque.coffre').read(); ok('lymphome' not in brut and 'médiast' not in brut, 'fichier illisible sans mot de passe')

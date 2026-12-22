@@ -243,16 +243,26 @@ function vueAjout() {
   return [h('h1', { style: 'margin-bottom:22px' }, ex ? 'Corriger le compte rendu' : 'Ajouter un compte rendu'), z];
 }
 const attente = (z, ctl) => { const t = h('h2', 'Lecture…'); z.replaceChildren(h('.depot', { role: 'status' }, h('.tourne'), t, h('p.doux', 'Tout se passe sur ce PC. Une page peut prendre une minute.'), h('.rang', bouton('Annuler', () => { ctl.abort(); depot(z); })))); return s => t.textContent = s; };
+// Les coins, puis le résultat à valider ; on peut revenir aux coins autant de fois qu'il faut
+async function cadrer(z, image, quoi, deja, signal) {
+  const { placerCoins, montrerResultat } = await import('./coins.js'), { mettreAPlat } = await import('./lecture.js'); let cadre = deja;
+  for (;;) {
+    cadre = await placerCoins(z, image, { titre: 'Cadrez la feuille' + quoi, deja: cadre, signal }); if (!cadre || signal.aborted) return null;
+    cadre.plat = mettreAPlat(image, cadre.coins); scrollTo(0, 0);
+    const r = await montrerResultat(z, cadre.plat, cadre, { titre: 'Voici la page mise à plat' + quoi, signal }); if (signal.aborted) return null;
+    if (r === 'ok') return cadre; cadre.plat = null;
+  }
+}
 function depot(z, msg) {
   const inp = h('input', { type: 'file', accept: '.pdf,image/*,.heic,.heif', multiple: true, style: 'display:none', onchange: () => inp.files.length && lire([...inp.files]) });
   const lire = async fs => {
     const ctl = abandon = new AbortController();
     try {
-      let dire = attente(z, ctl); const { ouvrirFichier, lireImage } = await import('./lecture.js'), { placerCoins } = await import('./coins.js'), brut = [];
+      let dire = attente(z, ctl); const { ouvrirFichier, lireImage } = await import('./lecture.js'), brut = [];
       for (const f of fs) brut.push(...await ouvrirFichier(f, s => dire(s), ctl.signal));
       // D'abord toutes les photos à redresser, puis la lecture : on n'attend qu'une fois
       const ph = brut.filter(p => p.aRedresser);
-      for (const [k, p] of ph.entries()) { p.cadre = await placerCoins(z, p.aRedresser, { titre: ph.length > 1 ? `Cadrez la page ${k + 1} sur ${ph.length}` : 'Cadrez la feuille', signal: ctl.signal }); if (ctl.signal.aborted) return; }
+      for (const [k, p] of ph.entries()) { p.cadre = await cadrer(z, p.aRedresser, ph.length > 1 ? `, page ${k + 1} sur ${ph.length}` : '', null, ctl.signal); if (ctl.signal.aborted) return; }
       dire = attente(z, ctl); await new Promise(r => setTimeout(r, 30)); const pages = [];
       for (const [k, p] of brut.entries()) pages.push(p.aRedresser ? await lireImage(p.aRedresser, p.cadre, s => dire(brut.length > 1 ? `Page ${k + 1} sur ${brut.length} : ${s.toLowerCase()}` : s), ctl.signal) : p);
       if (ctl.signal.aborted) return; abandon = null;
@@ -275,8 +285,8 @@ async function formulaire(z, { texte, pages, ex }) {
   if (ex) { dt.value = ex.date; ty.value = ex.examen; mainD = mainT = true; } else deviner();
   dt.oninput = () => mainD = true; ty.oninput = () => mainT = true; ta.oninput = deviner;
   const relire = async i => {
-    const ctl = abandon = new AbortController(), { lireImage } = await import('./lecture.js'), { placerCoins } = await import('./coins.js'), garde = ta.value;
-    const cadre = await placerCoins(z, pages[i].image, { titre: `Recadrez la page ${i + 1}`, deja: pages[i].cadre, signal: ctl.signal }); if (ctl.signal.aborted || !cadre) return;
+    const ctl = abandon = new AbortController(), { lireImage } = await import('./lecture.js'), garde = ta.value;
+    const cadre = await cadrer(z, pages[i].image, pages.length > 1 ? `, page ${i + 1}` : '', pages[i].cadre, ctl.signal); if (ctl.signal.aborted || !cadre) return;
     try { pages[i] = await lireImage(pages[i].image, cadre, attente(z, ctl), ctl.signal); abandon = null; formulaire(z, { texte: pages.map(p => p.texte).join('\n\n'), pages }); }
     catch (e) { if (!ctl.signal.aborted) { annoncer(e.message); formulaire(z, { texte: garde, pages }); } }
   };

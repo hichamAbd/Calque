@@ -13,9 +13,9 @@ export function placerCoins(zone, src, { titre, deja, signal }) {
     vue.width = Math.round(W * kv); vue.height = Math.round(H * kv); vue.getContext('2d').drawImage(src, 0, 0, vue.width, vue.height);
     let auto = null, coins, plis = null, tour = deja?.tour || 0;
     const verSrc = ([x, y]) => [borne(x / kv, 0, W), borne(y / kv, 0, H)];
-    const chercher = () => { try { const d = detectDocument(vue); auto = d && { coins: d.quad.map(verSrc), plis: d.folds && { axis: d.folds.axis, lines: d.folds.lines.map(l => l.map(verSrc)) } }; } catch (e) { console.warn(e); } };
+    const chercher = () => { try { const d = detectDocument(vue); auto = d && { coins: d.quad.map(verSrc), plis: null }; } catch (e) { console.warn(e); } };
     const remettre = () => { if (auto) { coins = auto.coins.map(p => [...p]); plis = auto.plis && { axis: auto.plis.axis, lines: auto.plis.lines.map(l => l.map(p => [...p])) }; } else { coins = defaut(W, H); plis = null; } };
-    chercher(); if (deja?.coins) { coins = deja.coins.map(p => [...p]); plis = deja.plis; } else remettre();
+    chercher(); if (deja?.coins) { coins = deja.coins.map(p => [...p]); } else remettre();
 
     const c = h('canvas', { tabindex: 0, role: 'application', 'aria-label': 'Photo avec quatre coins à placer. Flèches pour déplacer le coin choisi, Tabulation pour changer de coin.' }), x = c.getContext('2d');
     const loupe = h('canvas.loupe', { 'aria-hidden': 'true', hidden: true }), lx = loupe.getContext('2d');
@@ -65,8 +65,27 @@ export function placerCoins(zone, src, { titre, deja, signal }) {
     const obs = new ResizeObserver(cadrer); obs.observe(scene);
     const partir = r => { obs.disconnect(); fini(r); }; signal?.addEventListener('abort', () => partir(null));
     const ok = () => { const q = orderCorners(coins); if (!isConvex(q)) return err.textContent = 'Les coins se croisent. Remettez-les autour de la feuille.'; const pareil = q.every((p, i) => p[0] === coins[i][0] && p[1] === coins[i][1]); partir({ coins: q, plis: pareil ? plis : null, tour: tour % 4 }); };
-    zone.replaceChildren(h('.etape', h('h2', titre), h('p.doux', auto ? 'Calque a trouvé les bords de la feuille. S’ils sont justes, continuez. Sinon, faites glisser les ronds jusqu’aux coins.' : 'Faites glisser les quatre ronds jusqu’aux coins de la feuille.')),
-      scene, h('.rang', { style: 'margin-top:16px' }, bouton('Tourner', () => { tour++; cadrer(); }), auto && bouton('Remettre les bords trouvés', () => { remettre(); dessiner(); }), bouton('Garder toute la photo', () => { coins = [[0, 0], [W, 0], [W, H], [0, H]]; plis = null; dessiner(); }), err, bouton('C’est droit, continuer', ok, 'p pousse')));
+    zone.replaceChildren(h('.etape', h('h2', titre), h('p.doux', auto ? 'Calque a trouvé les bords de la feuille. S’ils sont faux, faites glisser les ronds jusqu’aux coins.' : 'Faites glisser les quatre ronds jusqu’aux coins de la feuille.')),
+      scene, h('.rang', { style: 'margin-top:16px' }, bouton('Tourner', () => { tour++; cadrer(); }), auto && bouton('Remettre les bords trouvés', () => { remettre(); dessiner(); }), bouton('Garder toute la photo', () => { coins = [[0, 0], [W, 0], [W, H], [0, H]]; plis = null; dessiner(); }), err, bouton('Voir le résultat', ok, 'p pousse')));
     cadrer();
+  });
+}
+
+// Le résultat, à valider avant la lecture. Rend 'ok', 'coins' (revenir aux coins) ou null si annulé.
+export function montrerResultat(zone, plat, cadre, { titre, signal }) {
+  return new Promise(fini => {
+    const c = h('canvas', { role: 'img', 'aria-label': 'La page mise à plat' }), cadreVue = h('button.plat', { type: 'button', 'aria-label': 'Agrandir ou réduire la page' }, c), loin = h('span', 'Agrandir');
+    const dessiner = () => {
+      const t = cadre.tour % 4, q = t % 2, x = c.getContext('2d'); c.width = q ? plat.height : plat.width; c.height = q ? plat.width : plat.height;
+      x.translate(c.width / 2, c.height / 2); x.rotate(t * Math.PI / 2); x.drawImage(plat, -plat.width / 2, -plat.height / 2);
+    };
+    const zoom = e => { // clic : on va voir de près l'endroit visé
+      const r = c.getBoundingClientRect(), fx = e?.clientX ? (e.clientX - r.left) / r.width : .5, fy = e?.clientX ? (e.clientY - r.top) / r.height : .25, oui = cadreVue.classList.toggle('pres'); loin.textContent = oui ? 'Voir toute la page' : 'Agrandir';
+      if (oui) { cadreVue.scrollLeft = fx * c.offsetWidth - cadreVue.clientWidth / 2; cadreVue.scrollTop = fy * c.offsetHeight - cadreVue.clientHeight / 2; }
+    };
+    cadreVue.onclick = zoom; signal?.addEventListener('abort', () => fini(null)); dessiner();
+    zone.replaceChildren(h('.etape', h('h2', titre), h('p.doux', 'Toute la page doit être visible, à l’endroit, et le texte net. Cliquez dessus pour la voir de près. Des lignes un peu courbes ne gênent pas.')), cadreVue,
+      h('.rang', { style: 'margin-top:16px' }, bouton('Replacer les coins', () => fini('coins')), bouton('Tourner', () => { cadre.tour = (cadre.tour + 1) % 4; dessiner(); }), h('button.b', { type: 'button', onclick: () => zoom() }, loin), bouton('C’est bon, lire la page', () => fini('ok'), 'p pousse')));
+    zone.querySelector('.b.p').focus();
   });
 }

@@ -1,1 +1,1 @@
-Nouveau lecteur de photos, bien meilleur sur les feuilles bombées, floues ou sombres.
+Après avoir placé les coins, vous voyez la page mise à plat et vous la validez avant la lecture.
