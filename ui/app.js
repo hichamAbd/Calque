@@ -110,7 +110,8 @@ function carte(p) {
     if (p.comp?.mm && p.comp.mm.sens === 0 && p.comp.mm.d !== 0) notes.unshift('Un écart de moins de 2 mm entre deux examens est une différence de mesure courante.');
     if (p.comp?.suv && p.comp.suv.sens === 0 && p.comp.suv.d !== 0) notes.push('Un SUV qui varie de moins de 30 % est souvent considéré comme peu changé.');
     if (p.cite) notes.push('L’ancienne mesure est celle que cite le radiologue.');
-    art.replaceChildren(calque(p), h('div', h('h3', p.nom.type, ' ', h('em', p.nom.lieu)), chiffres(p), notes.map(n => h('p.note', n)),
+    const d0 = p.points.at(-1), dit = doc().ia[cle(extrait(d0.rep, d0.f ? d0.f.phrase : d0.phrase))];
+    art.replaceChildren(calque(p), h('div', h('h3', p.nom.type, ' ', h('em', p.nom.lieu)), chiffres(p), dit?.simple && h('p', { style: 'margin-top:7px;max-width:66ch' }, dit.simple), notes.map(n => h('p.note', n)),
       bouton(oui ? 'Replier' : 'Ce qu’écrit le radiologue', () => { oui ? ouverts.delete(p.id) : ouverts.add(p.id); remplir(); }, 'nu', { 'aria-expanded': String(oui), style: 'margin:6px 0 0 -9px' })));
     if (oui) art.append(h('.points', [...p.points].reverse().map(x => h('.point', h('.d', M.dateFr(x.date, 1), h('span', M.examenDe(x.examen).nom), x.f && h('span', mesureTxt(x.f))),
       h('div', h('blockquote', '« ', extrait(x.rep, x.f ? x.f.phrase : x.phrase), ' »'), bouton('Voir l’explication', () => { aller('rapport', x.rep); choisir(x.f ? x.f.phrase : x.phrase); }, 'nu', { style: 'margin-left:-9px' }))))));
@@ -313,7 +314,7 @@ async function lancerIA(force) {
       const t = travail, r = await demander(q => api('ia', q, 'POST', ctl.signal).then(x => x.texte), t.dem(), t.src);
       if (ctl.signal.aborted) break;
       d.ia[t.k] = r.ok ? { simple: r.simple } : { refus: true }; faitIA++; garder();
-      if (vue === 'rapport') { const v = document.querySelector('.volet'), x = rap(arg); if (v && x) { const s = v.scrollTop; v.replaceChildren(...volet(x).flat(3).filter(Boolean)); v.scrollTop = s; } }
+      if (vue === 'rapport') { const v = document.querySelector('.volet'), x = rap(arg); if (v && x) { const s = v.scrollTop; v.replaceChildren(...volet(x).flat(3).filter(Boolean)); v.scrollTop = s; } } else if (vue === 'evolution' && !document.querySelector('dialog')) peindre();
       if (force && !D.reglages.auto) break;
     }
   } catch (e) { if (!ctl.signal.aborted) erreurIA = e.message; }
