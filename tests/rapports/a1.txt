@@ -1,0 +1,22 @@
+SERVICE DE MÉDECINE NUCLÉAIRE
+Compte rendu fictif, écrit pour les essais de Calque
+Patient fictif, né le 14/02/1961
+TEP-TDM au 18F-FDG du 03/06/2026
+
+INDICATION : bilan initial d'un lymphome.
+
+TECHNIQUE : acquisition 60 minutes après injection de 210 MBq de 18F-FDG. Coupes de 3 mm. SUVmax du foie de référence : 2,4.
+
+RÉSULTATS :
+Cou : adénopathie sus-claviculaire gauche hypermétabolique de 22 x 18 mm, SUVmax 11,4.
+Pas d'autre foyer cervical.
+Thorax : volumineuse masse médiastinale antérieure de 7,2 x 5,1 cm, SUVmax à 14,8.
+Adénopathie axillaire droite de 14 mm, SUVmax 6,2.
+Nodule du lobe supérieur droit de 6 mm, non hypermétabolique.
+Pas d'épanchement pleural ni péricardique.
+Abdomen et pelvis : adénopathie lombo-aortique de 16 mm avec SUVmax 7,9.
+Kyste rénal gauche de 31 mm, sans fixation.
+Fixation physiologique du cerveau, du myocarde et des voies urinaires.
+Squelette : foyer hypermétabolique du corps vertébral de L3, SUVmax 5,1.
+
+CONCLUSION : Atteinte ganglionnaire sus et sous-diaphragmatique. Foyer osseux de L3 suspect. Score de Deauville 5.

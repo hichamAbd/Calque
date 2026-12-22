@@ -1,0 +1,41 @@
+name: Essai IA
+on:
+  workflow_dispatch:
+  push:
+    paths: ['ui/engine/ia.js', 'tests/essai-ia.mjs', '.github/workflows/essai-ia.yml']
+permissions: { contents: read }
+jobs:
+  essai:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { nom: medgemma2-q4, depot: unsloth/medgemma-2-E4B-it-GGUF, motif: 'Q4_K_M\.gguf$' }
+          - { nom: medgemma2-q3, depot: unsloth/medgemma-2-E4B-it-GGUF, motif: 'Q3_K_M\.gguf$' }
+          - { nom: gemma4-e4b-q4, depot: unsloth/gemma-4-E4B-it-GGUF, motif: 'Q4_K_M\.gguf$' }
+          - { nom: gemma4-e2b-q4, depot: unsloth/gemma-4-E2B-it-GGUF, motif: 'Q4_K_M\.gguf$' }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fichiers disponibles
+        run: |
+          curl -sfL "https://huggingface.co/api/models/${{ matrix.depot }}?blobs=true" -o m.json
+          jq -r '.sha, (.gated|tostring), (.cardData.license // "?"), (.cardData.license_link // "?")' m.json
+          jq -r '.siblings[] | select(.rfilename|test("gguf")) | "\(.size) \(.lfs.sha256) \(.rfilename)"' m.json
+          F=$(jq -r '[.siblings[].rfilename | select(test("${{ matrix.motif }}")) | select(test("mmproj|assistant|draft|mtp";"i")|not)][0]' m.json)
+          echo "F=$F" >> $GITHUB_ENV; echo "S=$(jq -r .sha m.json)" >> $GITHUB_ENV
+      - name: llama.cpp
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          gh release view -R ggml-org/llama.cpp --json tagName,assets --jq '.tagName, (.assets[]|select(.name|test("cpu|ubuntu-x64"))|"\(.name) \(.size) \(.digest)")'
+          gh release download -R ggml-org/llama.cpp -p '*bin-ubuntu-x64.tar.gz' -O l.tgz && mkdir l && tar xzf l.tgz -C l
+          curl -fL --retry 3 -o m.gguf "https://huggingface.co/${{ matrix.depot }}/resolve/$S/$F"
+      - name: Essai
+        run: |
+          B=$(find l -name llama-server | head -1); chmod +x $B; export LD_LIBRARY_PATH=$(dirname $B)
+          $B --help | grep -iE -A2 -- '--(offline|webui|no-webui|no-ui|reasoning|cache-ram|no-mmproj|fit|api-key|parallel)' | head -60
+          /usr/bin/time -v $B -m m.gguf -c 4096 -np 1 -t 4 --jinja --host 127.0.0.1 --port 8099 > s.log 2>&1 &
+          for i in $(seq 90); do curl -sf localhost:8099/health && break; sleep 2; done
+          node tests/essai-ia.mjs http://127.0.0.1:8099 ${{ matrix.nom }} || true
+          P=$(pgrep -x llama-server | head -1); grep -E 'VmHWM|RssAnon|RssFile' /proc/$P/status; tail -5 s.log
