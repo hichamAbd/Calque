@@ -53,9 +53,10 @@ jobs:
           command -v iscc || ls "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" || choco install innosetup --no-progress -y | tail -3
           "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" //Qp installeur/calque.iss; ls -la sortie
       - name: Essai après installation
-        env: { AVEC_IA: '${{ vars.SANS_IA && '''' || ''1'' }}' }
+        env: { SANS: '1' }
         run: |
-          powershell -c "Start-Process -Wait sortie\\Calque-Setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES'"; sleep 8
+          powershell -c "(Start-Process -PassThru sortie\\Calque-Setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES').WaitForExit()"
+          grep -q '"Sha256":"[0-9a-f]\{64\}"' modele.json && export AVEC_IA=1
           node tests/windows.mjs
       - name: Publier
         run: |

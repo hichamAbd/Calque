@@ -3,7 +3,10 @@ import { spawn } from 'node:child_process'; import { readFileSync, existsSync, r
 import { demandePassage, demander } from '../ui/engine/ia.js';
 const L = process.env.LOCALAPPDATA, D = join(L, 'Calque'), X = join(L, 'Programs', 'Calque', 'Calque.exe'), dort = ms => new Promise(r => setTimeout(r, ms));
 const verifier = (c, m) => { console.log((c ? 'ok   ' : 'RATE ') + m); if (!c) process.exitCode = 1; };
-const p = spawn(X, [], { stdio: 'ignore' }); let sorti = false; p.on('exit', () => sorti = true);
+const { execSync } = await import('node:child_process'); const liste = n => { try { return execSync(`tasklist /FI "IMAGENAME eq ${n}"`).toString().toLowerCase().includes(n.toLowerCase()); } catch { return false; } };
+for (let i = 0; i < 40 && !liste('Calque.exe'); i++) await dort(500);
+verifier(liste('Calque.exe'), "l'installeur ouvre Calque");
+spawn(X, [], { stdio: 'ignore', detached: true }).unref(); // un deuxième clic ne doit pas ouvrir un deuxième Calque
 for (let i = 0; i < 60 && !existsSync(join(D, 'instance.json')); i++) await dort(500);
 const { Port, Cle } = JSON.parse(readFileSync(join(D, 'instance.json'), 'utf8')), U = `http://127.0.0.1:${Port}`;
 const f = async (c, corps, m) => { const r = await fetch(U + '/api/' + c, { method: m || (corps === undefined ? 'GET' : 'POST'), headers: { cookie: 'calque=' + Cle }, body: corps === undefined ? undefined : corps instanceof Uint8Array ? corps : JSON.stringify(corps) }); const j = await r.json(); if (!r.ok) throw new Error(c + ' : ' + j.erreur); return j; };
@@ -18,8 +21,7 @@ if (process.env.AVEC_IA) {
   const r = await demander(q => f('ia', q).then(x => x.texte), demandePassage(s), s); verifier(r.ok, `IA en ${Math.round((Date.now() - t) / 1000)} s : ${JSON.stringify(r)}`);
 }
 // Fermer la fenêtre doit fermer Calque et l'IA
-const { execSync } = await import('node:child_process'); const liste = n => { try { return execSync(`tasklist /FI "IMAGENAME eq ${n}"`).toString().includes(n); } catch { return false; } };
-verifier(liste('msedge.exe'), 'fenêtre Edge ouverte'); verifier(!sorti, 'Calque reste ouvert avec sa fenêtre');
-try { execSync('taskkill /IM msedge.exe /F'); } catch {} for (let i = 0; i < 40 && !sorti; i++) await dort(500);
-verifier(sorti, 'Calque se ferme avec sa fenêtre'); verifier(!liste('llama-server.exe'), 'IA arrêtée');
+verifier(liste('msedge.exe'), 'fenêtre Edge ouverte'); verifier(execSync('tasklist /FI "IMAGENAME eq Calque.exe" /NH').toString().trim().split('\n').length === 1, 'un seul Calque ouvert');
+try { execSync('taskkill /IM msedge.exe /F'); } catch {} for (let i = 0; i < 40 && liste('Calque.exe'); i++) await dort(500);
+verifier(!liste('Calque.exe'), 'Calque se ferme avec sa fenêtre'); verifier(!liste('llama-server.exe'), 'IA arrêtée');
 try { console.log(readFileSync(join(D, 'journal.txt'), 'utf8')); } catch {}
