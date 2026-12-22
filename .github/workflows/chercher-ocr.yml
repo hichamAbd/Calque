@@ -1,0 +1,21 @@
+name: Chercher les modeles de lecture
+on:
+  workflow_dispatch:
+permissions: { contents: write }
+jobs:
+  chercher:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          mkdir -p d/ort && cd d
+          for r in PP-OCRv6_small_det_onnx PP-OCRv6_small_rec_onnx PP-OCRv6_medium_det_onnx PP-OCRv6_medium_rec_onnx PP-OCRv5_mobile_det_onnx latin_PP-OCRv5_mobile_rec_onnx; do
+            mkdir -p $r
+            curl -fsSL "https://huggingface.co/api/models/PaddlePaddle/$r?blobs=true" -o $r/info.json || { echo "absent : $r"; continue; }
+            S=$(jq -r .sha $r/info.json); jq -r '"\(.id) \(.sha) \(.cardData.license)", (.siblings[]|"  \(.rfilename) \(.size)")' $r/info.json
+            for f in inference.onnx inference.yml; do curl -fsSL --retry 3 "https://huggingface.co/PaddlePaddle/$r/resolve/$S/$f" -o $r/$f || echo "manque $r/$f"; done
+          done
+          npm pack onnxruntime-web --silent && tar xzf onnxruntime-web-*.tgz && ls -la package/dist | head -60 && grep '"version"' package/package.json
+          cp package/dist/ort.wasm.min.mjs package/dist/ort.wasm.mjs package/dist/ort-wasm-simd-threaded.mjs package/dist/ort-wasm-simd-threaded.wasm package/package.json ort/ ; cp package/LICENSE ort/ 2>/dev/null || curl -fsSL https://raw.githubusercontent.com/microsoft/onnxruntime/main/LICENSE -o ort/LICENSE
+          rm -rf package onnxruntime-web-*.tgz; du -sh * ; find . -size +95M
+          git init -q . && git checkout -q -b modeles-ocr && git add -A && git -c user.name=calque -c user.email=noreply@anthropic.com commit -qm "Modeles de lecture a comparer"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" modeles-ocr
