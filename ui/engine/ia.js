@@ -34,7 +34,14 @@ const passageMsg = p => `Passage : « ${p.trim()} »${lieux(p)}${reperes(p)}`;
 const exemples = EX_PASSAGE.map(([q, r]) => [passageMsg(q), r]);
 
 export const demandePassage = passage => ({ sys: REGLES, ex: exemples, msg: passageMsg(passage), max: 220 });
-export const demandeConclusion = texte => ({ sys: REGLES, ex: exemples, msg: passageMsg(texte), max: 340 });
+// L'histoire d'un examen : pourquoi il a été fait, puis ce que le radiologue conclut.
+const REGLES_H = REGLES.replace("On te donne un passage. Tu le redis en français de tous les jours, en 1 à 4 phrases courtes.", "On te donne la raison de l'examen et la conclusion du radiologue. Tu racontes en français de tous les jours, en 2 à 6 phrases courtes : d'abord pourquoi l'examen a été fait, si c'est écrit, puis ce que le radiologue conclut, point par point.");
+const histMsg = (i, c) => `${i ? `Raison de l'examen : « ${i} »\n` : ''}Conclusion : « ${c} »${lieux(c)}${reperes(i + ' ' + c)}`;
+const EX_HIST = [
+  ["Contrôle d'un nodule du lobe moyen découvert en janvier.", "Stabilité du nodule du lobe moyen de 6 mm. Pas de nouvelle lésion. Petit kyste hépatique simple.", "Cet examen servait à contrôler un petit nodule du poumon droit, découvert en janvier. Il mesure 6 mm et n'a pas changé. Le radiologue ne voit rien de nouveau. Il note aussi un petit kyste simple dans le foie, c'est-à-dire une poche remplie de liquide."],
+  ["", "Régression partielle des adénopathies axillaires droites. Foyer hypermétabolique de la 5e côte droite, à contrôler.", "Les ganglions sous le bras droit ont diminué, sans disparaître. Une zone de la 5e côte, à droite, est plus active que la normale sur l'image. Le radiologue demande de la contrôler."],
+].map(([i, c, r]) => [histMsg(i, c), r]);
+export const demandeHistoire = (raison, conclusion) => ({ sys: REGLES_H, ex: EX_HIST, msg: histMsg(raison, conclusion), max: 360 });
 export const demandeQuestions = resume => ({
   liste: true,
   sys: `Tu aides une personne à préparer son rendez-vous avec le médecin qui suit ses examens. À partir du résumé, écris 4 questions courtes à lui poser, en français simple, à la première personne, une par ligne. Chaque question porte sur un point précis du résumé et finit par « ? ». Pas de diagnostic, pas de pronostic, pas de conseil, pas de chiffre absent du résumé.`,

@@ -11,9 +11,6 @@ jobs:
       matrix:
         include:
           - { nom: medgemma2-q4-4go, mem: 4000M, depot: unsloth/medgemma-2-E4B-it-GGUF, motif: 'UD-Q4_K_XL[.]gguf$' }
-          - { nom: medgemma2-q4-3go, mem: 3200M, depot: unsloth/medgemma-2-E4B-it-GGUF, motif: 'UD-Q4_K_XL[.]gguf$' }
-          - { nom: medgemma2-q2-3go, mem: 3200M, depot: unsloth/medgemma-2-E4B-it-GGUF, motif: 'UD-Q2_K_XL[.]gguf$' }
-          - { nom: gemma4-e2b-3go, mem: 3200M, depot: unsloth/gemma-4-E2B-it-GGUF, motif: 'E2B-it-Q4_K_M[.]gguf$' }
     steps:
       - uses: actions/checkout@v4
       - name: Fichiers disponibles

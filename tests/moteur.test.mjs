@@ -6,7 +6,7 @@ const lire = n => { const texte = readFileSync(new URL(`../ui/exemple/${n}.txt`,
 const R = ['a1', 'a2', 'a3'].map(lire);
 const de = (s, k) => { const f = M.analyser({ id: 'x', texte: 'RÉSULTATS :\n' + s }).filter(x => !x.nie); return k === undefined ? f : f[k]; };
 export const voir = () => { for (const r of R) { console.log('\n==', r.id, r.date, r.examen, M.scores(r.texte).map(s => s.nom + ' ' + s.val)); for (const f of M.analyser(r)) console.log(f.nie ? ' NIE' : ' ', f.type, '|', f.site, f.cote, f.detail, '|', f.mmAvant, '→', f.mm, 'mm |', f.suvAvant, '→', f.suv, '|', f.dit, f.aussi ? '+concl' : ''); }
-  const s = M.suivre(R); console.log(); for (const p of s.pistes) console.log(p.etat, '|', p.nom.type, '·', p.nom.lieu, '|', p.points.map(x => x.rep + ':' + (x.f ? x.f.mm + '/' + x.f.suv : 'X')).join(' '), '|', M.phraseEvolution(p), p.notes.join(' ')); for (const q of s.questions) console.log('?', q.n, q.disparu || '', q.a.site, q.repA, '→', q.b.site, q.repB, q.b.type); };
+  const s = M.suivre(R); console.log(); for (const p of s.pistes) console.log(p.etat, '|', p.nom.type, '·', p.nom.lieu, '|', p.points.map(x => x.rep + ':' + (x.f ? x.f.mm + '/' + x.f.suv : 'X')).join(' '), '|', M.phraseEvolution(p), p.notes.join(' ')); };
 if (process.env.VOIR) voir();
 test('dates et examens', () => { assert.deepEqual(R.map(r => [r.date, r.examen]), [['2026-06-03', 'TEP'], ['2026-09-15', 'TEP'], ['2026-12-02', 'TDM']]); });
 const cas = [
@@ -32,14 +32,39 @@ test('négations', () => {
 test('deux anomalies dans une phrase', () => { const f = de('Nodule du lobe supérieur droit de 12 mm et nodule lobaire inférieur gauche de 6 mm.'); assert.deepEqual(f.map(x => [x.site, x.mm]), [['lsd', 12], ['lig', 6]]); });
 test('le SUV du foie de référence est ignoré', () => assert.equal(de('Lésion du rein droit, foie de référence SUVmax 2,4.', 0).suv, null));
 test('suivi des trois examens', () => {
-  const s = M.suivre(R), e = (site) => s.pistes.find(p => p.points[0].f.site === site)?.etat;
-  assert.equal(e('sousclav'), 'absent'); assert.equal(e('axillaire'), 'disparu'); assert.equal(e('lsd'), 'stable'); assert.equal(e('lig'), 'disparu');
-  assert.equal(e('plevre'), 'nouveau'); assert.equal(e('rein'), 'stable'); assert.equal(e('vertebre'), 'absent');
-  assert.ok(s.questions.some(q => q.a.site === 'lomboaortique' && q.disparu));
-  assert.equal(e('mediastin'), 'stable'); assert.equal(e('lomboaortique'), 'aconfirmer');
+  const s = M.suivre(R), e = (site) => s.pistes.filter(p => p.points[0].f.site === site).map(p => p.etat).join();
+  assert.equal(e('sousclav'), 'absent'); assert.equal(e('axillaire'), ''); assert.equal(e('lsd'), 'stable'); assert.equal(e('lig'), 'disparu');
+  assert.equal(e('plevre'), 'nouveau'); assert.equal(e('rein'), 'stable'); assert.equal(e('vertebre'), 'absent'); assert.equal(e('mediastin'), 'stable'); assert.equal(e('lomboaortique'), 'disparu');
+  const d = M.suivre(R.slice(0, 2)), f = (site) => d.pistes.filter(p => p.points[0].f.site === site).map(p => p.etat).join();
+  assert.equal(f('axillaire'), 'disparu'); assert.equal(f('lomboaortique'), 'petit'); assert.equal(f('vertebre'), 'petit'); assert.equal(f('rein'), 'absent');
 });
-test('côtés opposés jamais reliés', () => { const s = M.suivre([{ id: 'p', date: '2026-01-01', examen: 'TDM', texte: 'Nodule rénal droit de 12 mm.' }, { id: 'q', date: '2026-05-01', examen: 'TDM', texte: 'Nodule rénal gauche de 12 mm.' }]); assert.equal(s.pistes.length, 2); assert.equal(s.questions.length, 0); });
-test('deux candidats semblables : on demande', () => { const s = M.suivre([{ id: 'p', date: '2026-01-01', examen: 'TDM', texte: 'Nodule hépatique de 12 mm. Nodule hépatique de 14 mm.' }, { id: 'q', date: '2026-05-01', examen: 'TDM', texte: 'Nodule hépatique de 13 mm.' }]); assert.ok(s.questions.length >= 1); });
+const deux = (a, b, dec) => M.suivre([{ id: 'p', date: '2026-01-01', examen: 'TDM', texte: a }, { id: 'q', date: '2026-05-01', examen: 'TDM', texte: b }], dec);
+test('ce qui ne doit pas être relié', () => {
+  for (const [a, b] of [
+    ['Nodule rénal droit de 12 mm.', 'Nodule rénal gauche de 12 mm.'],
+    ['Nodule hépatique de 12 mm. Nodule hépatique de 14 mm.', 'Nodule hépatique de 13 mm.'],
+    ['Nodule hépatique de 6 mm.', 'Lésion hépatique de 31 mm.'],
+    ['Nodule pulmonaire de 5 mm.', "Apparition d'un nodule pulmonaire de 5 mm."],
+    ['Lésion osseuse de T4 de 10 mm.', 'Lésion osseuse de L2 de 10 mm.'],
+    ['Kyste hépatique de 12 mm.', 'Nodule hépatique de 12 mm.'],
+    ['Foyer hypermétabolique hépatique.', 'Foyer hypermétabolique hépatique.'],
+  ]) assert.ok(deux(a, b).pistes.every(p => p.points.length === 1), a + ' / ' + b);
+});
+test('ce qui doit être relié', () => {
+  for (const [a, b] of [
+    ['Nodule hépatique de 12 mm.', 'Nodule hépatique de 14 mm.'],
+    ['Nodule hépatique du segment VI de 12 mm.', 'Lésion du segment VI du foie de 30 mm.'],
+    ['Adénopathie axillaire droite de 25 mm.', 'Ganglion axillaire droit de 8 mm.'],
+    ['Nodule hépatique de 40 mm.', 'Nodule hépatique de 15 mm contre 40 mm.'],
+    ['Nodule du lobe moyen de 5 mm.', 'Micronodule du lobe moyen de 5 mm.'],
+  ]) assert.equal(deux(a, b).pistes.length, 1, a + ' / ' + b);
+});
+test('relier et séparer à la main', () => {
+  const a = 'Nodule hépatique de 6 mm.', b = 'Lésion hépatique de 31 mm.', s = deux(a, b), k = `${s.pistes[0].points[0].f.id}|${s.pistes[1].points[0].f.id}`;
+  assert.equal(deux(a, b, { [k]: true }).pistes.length, 1);
+  const c = 'Nodule hépatique de 12 mm.', d = 'Nodule hépatique de 13 mm.', t = deux(c, d).pistes[0].points;
+  assert.equal(deux(c, d, { [`${t[0].f.id}|${t[1].f.id}`]: false }).pistes.length, 2);
+});
 const plus = [
   ['Majoration en taille du nodule du lobe inférieur droit, mesurant 11 mm versus 7 mm.', { site: 'lid', mm: 11, mmAvant: 7, dit: 'grand' }],
   ['Nodule surrénalien gauche de 18 mm (17 mm le 12/01/2025).', { site: 'surrenale', cote: 'G', mm: 18, mmAvant: 17 }],
@@ -70,4 +95,13 @@ test('l’IA ne change pas d’organe', () => {
   assert.ok(verifier('Petite zone de 6 mm en haut du foie droit.', 'Nodule du lobe supérieur droit de 6 mm.').length);
   assert.deepEqual(verifier('Petite zone de 6 mm en haut du poumon droit.', 'Nodule du lobe supérieur droit de 6 mm.'), []);
   assert.ok(verifier('Le ganglion sous la clavicule gauche mesure 9 mm.', 'Adénopathie sus-claviculaire gauche de 9 mm.').length);
+});
+import * as RE from '../ui/engine/recit.js';
+import { SITES } from '../ui/engine/lexique.js';
+test('chaque zone a une place sur le corps et une phrase', () => { for (const z of SITES) { const f = { site: z.id, cote: 'D' }; assert.ok(RE.place(f), z.id); assert.ok(RE.ou(f), z.id); } });
+test('phrases du récit', () => {
+  const v = M.suivre(R.slice(0, 2)).pistes.map(p => { const d = RE.dire(p, false); return [d.nom, d.ou, d.verbe, d.chiffres.join(', ')].filter(Boolean).join(' | '); });
+  if (process.env.VOIR) console.log(v.join('\n'), '\n', M.indicationDe(R[1].texte), '\n', M.conclusionDe(R[1].texte));
+  assert.ok(v.includes('Le ganglion | au-dessus de la clavicule, à gauche | a diminué | 22 → 9 mm, activité 11,4 → 2,1'), v.join('\n'));
+  assert.ok(v.includes('La zone active | dans la vertèbre L3 | est moins active | activité 5,1 → 2,9'), v.join('\n'));
 });

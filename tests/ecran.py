@@ -1,69 +1,117 @@
 # Essai complet de l'écran : python3 tests/ecran.py (après go build -o /tmp/calque .)
-import os, subprocess, json, shutil, hashlib, http.server, threading, time, sys
+import difflib, hashlib, http.server, json, os, random, shutil, subprocess, sys, threading
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
 from playwright.sync_api import sync_playwright
-R=os.path.dirname(os.path.dirname(os.path.abspath(__file__))); S=os.environ.get('CAPTURES','/tmp/cap'); D='/tmp/calque-donnees'
-shutil.rmtree(D,ignore_errors=True); shutil.rmtree(S,ignore_errors=True); os.makedirs(S)
-blob=os.urandom(6_000_000); vus=[]
+R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+S, D = '/tmp/cap', '/tmp/calque-donnees'
+for d in (S, D):
+    shutil.rmtree(d, ignore_errors=True)
+os.makedirs(S)
+blob, vus, errs = os.urandom(6_000_000), [], []
+
+
 class H(http.server.BaseHTTPRequestHandler):
-    def log_message(s,*a): pass
+    def log_message(s, *a): pass
+
     def do_GET(s):
-        r=s.headers.get('Range'); vus.append(r); a=int(r[6:-1]) if r else 0
-        s.send_response(206 if r else 200); s.send_header('Content-Length',str(len(blob)-a)); s.end_headers()
-        fin=3_000_000 if not r else len(blob)          # la première connexion est coupée en route
-        s.wfile.write(blob[a:fin])
-srv=http.server.ThreadingHTTPServer(('127.0.0.1',0),H); threading.Thread(target=srv.serve_forever,daemon=True).start()
-mod=dict(Nom='MedGemma 2 (essai)',Fichier='m.gguf',URL=f'http://127.0.0.1:{srv.server_port}/m',Sha256=hashlib.sha256(blob).hexdigest(),Taille=len(blob),Source='essai',Conditions='essai')
-p=subprocess.Popen(['/tmp/calque','-sans-fenetre'],env={**os.environ,'CALQUE_DONNEES':D,'CALQUE_EXTRAS':R+'/tests/faux','CALQUE_MODELE':json.dumps(mod),'NO_PROXY':'127.0.0.1'},stdout=subprocess.PIPE,text=True)
-url=p.stdout.readline().strip(); errs=[]
-def attendre(g,js):
-    for _ in range(300):
+        r = s.headers.get('Range'); vus.append(r); a = int(r[6:-1]) if r else 0
+        s.send_response(206 if r else 200); s.send_header('Content-Length', str(len(blob) - a)); s.end_headers()
+        s.wfile.write(blob[a:3_000_000 if not r else len(blob)])  # la première connexion est coupée en route
+
+
+def ok(c, m):
+    print(('ok   ' if c else 'RATE ') + m)
+    if not c: errs.append(m)
+
+
+def attendre(g, js, n=300):
+    for _ in range(n):
         if g.evaluate(js): return
         g.wait_for_timeout(200)
-    raise Exception('attente: '+js)
-def ok(c,m): print(('ok  ' if c else 'RATÉ ')+m); errs.append(m) if not c else None
+    raise Exception('attente : ' + js)
+
+
+def photo(page_png, sortie, coins, W=3000, Hh=4000, flou=1.1):
+    """Une feuille photographiée de travers sur une table, avec une ombre."""
+    p = Image.open(page_png).convert('RGB'); w, h = p.size
+    # coefficients de la perspective inverse
+    import itertools
+    A = []; B = []
+    for (x, y), (u, v) in zip(coins, [(0, 0), (w, 0), (w, h), (0, h)]):
+        A += [[x, y, 1, 0, 0, 0, -u * x, -u * y], [0, 0, 0, x, y, 1, -v * x, -v * y]]; B += [u, v]
+    n = 8; M = [A[i] + [B[i]] for i in range(n)]
+    for i in range(n):
+        k = max(range(i, n), key=lambda q: abs(M[q][i])); M[i], M[k] = M[k], M[i]; d = M[i][i]; M[i] = [z / d for z in M[i]]
+        for q in range(n):
+            if q != i: f = M[q][i]; M[q] = [a - f * b for a, b in zip(M[q], M[i])]
+    co = [M[i][8] for i in range(n)]
+    table = Image.new('RGB', (W, Hh), (96, 70, 50)); dr = ImageDraw.Draw(table); rnd = random.Random(4)
+    for y in range(0, Hh, 9): c = rnd.randint(-13, 13); dr.line([(0, y), (W, y + rnd.randint(-40, 40))], fill=(96 + c, 70 + c, 50 + c), width=8)
+    feuille = p.transform((W, Hh), Image.PERSPECTIVE, co, Image.BICUBIC); masque = Image.new('L', p.size, 255).transform((W, Hh), Image.PERSPECTIVE, co, Image.BICUBIC)
+    table.paste(feuille, (0, 0), masque)
+    ombre = Image.new('L', (60, 80)); ombre.putdata([int(255 * (.55 + .45 * min(1, (x / 60 * .8 + y / 80 * .5)))) for y in range(80) for x in range(60)])
+    o = ombre.resize((W, Hh), Image.BICUBIC); table = ImageChops.multiply(table, Image.merge('RGB', (o, o.point(lambda v: int(v * .97)), o.point(lambda v: int(v * .86)))))
+    bruit = Image.effect_noise((W, Hh), 14).convert('L'); table = Image.blend(table.filter(ImageFilter.GaussianBlur(flou)), Image.merge('RGB', (bruit,) * 3), .06)
+    table.save(sortie, quality=84)
+
+
+srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
+mod = dict(Nom='MedGemma 2 (essai)', Fichier='m.gguf', URL=f'http://127.0.0.1:{srv.server_port}/m', Sha256=hashlib.sha256(blob).hexdigest(), Taille=len(blob), Source='essai', Conditions='essai')
+p = subprocess.Popen(['/tmp/calque', '-sans-fenetre'], env={**os.environ, 'CALQUE_DONNEES': D, 'CALQUE_EXTRAS': R + '/tests/faux', 'CALQUE_MODELE': json.dumps(mod), 'NO_PROXY': '127.0.0.1'}, stdout=subprocess.PIPE, text=True)
+url = p.stdout.readline().strip(); w = sync_playwright().start()
+b = w.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox', '--proxy-server=http://127.0.0.1:9'])
+g = b.new_context(viewport=dict(width=1240, height=860)).new_page(); g.set_default_timeout(9000)
+g.on('console', lambda m: errs.append('console: ' + m.text) if m.type == 'error' and '401' not in m.text else None)
+g.on('pageerror', lambda e: errs.append('page: ' + str(e)))
+dehors = []; g.on('request', lambda r: dehors.append(r.url) if not r.url.startswith(('http://127.0.0.1', 'data:', 'blob:')) else None)
+cap = lambda n, full=False: (g.wait_for_timeout(150), g.screenshot(path=f'{S}/{n}.png', full_page=full))
+txt = lambda s='main': g.locator(s).first.inner_text()
 try:
-  w=sync_playwright().start()
-  if 1:
-    b=w.chromium.launch(executable_path='/usr/bin/google-chrome',args=['--no-sandbox','--proxy-server=http://127.0.0.1:9'])
-    c=b.new_context(viewport=dict(width=1240,height=860)); g=c.new_page(); g.set_default_timeout(9000)
-    g.on('console',lambda m: errs.append('console: '+m.text) if m.type=='error' and '401' not in m.text else None); g.on('pageerror',lambda e: errs.append('page: '+str(e)))
-    dehors=[]; g.on('request',lambda r: dehors.append(r.url) if not r.url.startswith(('http://127.0.0.1','data:','blob:')) else None)
-    cap=lambda n,full=False:(g.wait_for_timeout(120),g.screenshot(path=f'{S}/{n}.png',full_page=full))
-    g.goto(url); g.fill('#a','court'); g.fill('#b','court'); g.click('text=Continuer'); ok(g.locator('.err').inner_text()!='','mot de passe court refusé')
-    cap('01-creer'); g.fill('#a','motdepasse1'); g.fill('#b','motdepasse1'); g.click('text=Continuer'); g.wait_for_selector('.vide'); cap('02-vide')
-    g.click('text=Voir un exemple'); g.wait_for_selector('.piste'); cap('03-evolution')
-    g.locator('.piste button').first.click(); cap('04-ouvert')
-    g.evaluate("document.querySelector('main').scrollTo(0,900)"); cap('05-suite')
-    g.evaluate("document.querySelector('main').scrollTo(0,0)")
-    n=g.locator('.question').count(); g.click('text=Oui, ce n’est plus là'); ok(g.locator('.question').count()==n-1,'réponse à confirmer prise en compte')
-    g.click('nav >> text=Comptes rendus'); g.locator('.ligne').nth(1).click(); g.wait_for_selector('.volet'); g.locator('mark',has_text='sus-claviculaire').first.click(); cap('06-rapport')
-    g.click('text=Quitter l’exemple'); ok(g.locator('.vide').count()==1,'exemple quitté sans rien garder')
+    g.goto(url); g.fill('#a', 'court'); g.fill('#b', 'court'); g.click('text=Continuer'); ok(g.locator('.err').inner_text() != '', 'mot de passe court refusé')
+    g.fill('#a', 'motdepasse1'); g.fill('#b', 'motdepasse1'); g.click('text=Continuer'); g.wait_for_selector('.vide'); cap('01-vide')
+    # L'exemple
+    g.click('text=Voir un exemple'); g.wait_for_selector('.scene-corps'); cap('02-dernier', True)
+    ok(g.locator('.arret').count() == 3 and g.locator('.pt').count() >= 5, 'frise et corps affichés'); ok('À confirmer' not in txt(), 'plus de questions à confirmer')
+    g.locator('.arret').nth(0).click(); ok('Ce que le radiologue a vu' in txt(), 'premier examen : ce qui a été vu'); cap('03-premier', True)
+    g.locator('.arret').nth(1).click(); t = txt(); ok('a diminué' in t and '22 → 9 mm' in t and 'est nouveau' in t, 'deuxième examen : ce qui a changé'); cap('04-milieu', True)
+    g.locator('.fait', has_text='clavicule').click(); ok('Ce qu’écrit le radiologue' in txt() and g.locator('.courbe').count() == 1, 'un élément de près'); cap('05-detail', True)
+    n = g.locator('.pt').count(); g.click('text=Ce n’est pas la même chose'); ok(g.locator('.pt').count() >= n, 'éléments séparés'); g.click('text=Annuler'); ok('22 → 9 mm' in txt() or '72 → 41 mm' in txt(), 'séparation annulée')
+    g.click('text=Lire le texte du radiologue'); g.locator('mark', has_text='sus-claviculaire').first.click(); cap('06-texte'); ok('Adénopathie' in txt('.volet'), 'mot expliqué dans le texte')
+    g.click('text=Quitter l’exemple'); ok(g.locator('.vide').count() == 1, 'exemple quitté sans rien garder')
     # Installer l'IA, avec une coupure en route
-    g.click('nav >> text=Réglages'); cap('07-reglages'); g.click('text=Télécharger l’IA'); g.wait_for_selector('text=est installée sur ce PC',timeout=40000); ok(len(vus)>=2 and vus[-1]=='bytes=3000000-','téléchargement repris après coupure : '+str(vus))
-    # Vrai PDF avec texte, fabriqué par Chrome
-    t=open(R+'/ui/exemple/a1.txt').read(); q=b.new_context().new_page(); q.set_content('<pre style="font:13px Arial;white-space:pre-wrap">'+t+'</pre>'); q.pdf(path='/tmp/a1.pdf')
-    t2=open(R+'/ui/exemple/a2.txt').read(); q.set_viewport_size(dict(width=1500,height=1500)); q.set_content('<body style="background:#777"><pre style="background:linear-gradient(100deg,#fff,#b9b4a8);padding:60px;font:24px/1.5 Times New Roman;white-space:pre-wrap;transform:rotate(.6deg)">'+t2+'</pre>'); q.screenshot(path='/tmp/a2.jpg',type='jpeg',quality=72,full_page=True)
-    g.click('nav >> text=Ajouter un compte rendu'); cap('08-ajout'); g.set_input_files('input[type=file]','/tmp/a1.pdf'); g.wait_for_selector('textarea'); 
-    ok(g.input_value('input[type=date]')=='2026-06-03' and g.input_value('select')=='TEP','PDF : date et type trouvés'); ok('SUVmax 11,4' in g.input_value('textarea'),'PDF : texte lu'); cap('09-pdf')
-    g.click('text=Enregistrer'); g.wait_for_selector('.piste')
-    g.click('nav >> text=Ajouter un compte rendu'); g.set_input_files('input[type=file]','/tmp/a2.jpg'); g.wait_for_selector('.chiffres',timeout=90000); cap('10-photo'); lu=g.input_value('textarea'); open(S+'/ocr.txt','w').write(lu)
-    ok(g.input_value('input[type=date]')=='2026-09-15','photo : date trouvée')
-    g.click('text=Enregistrer'); ok('Vérifiez' in g.locator('.pied .err').inner_text(),'photo : vérification obligatoire'); g.click('text=J’ai vérifié ces chiffres'); g.click('text=Enregistrer'); g.wait_for_selector('.tete'); g.wait_for_timeout(500); cap('11-deux')
-    ok('22 mm → 9 mm' in g.locator('main').inner_text(),'comparaison PDF puis photo')
-    attendre(g,"!document.querySelector('#etatia').innerText.includes('explique')")
-    g.click('nav >> text=Comptes rendus'); g.locator('.ligne').nth(0).click(); cap('12-ia'); ok('plus simple' in g.locator('.volet').inner_text(),'explication IA affichée')
-    g.locator('mark',has_text='L3').first.click(); g.wait_for_timeout(300); ok('99' not in g.locator('.volet').inner_text() and 'pas donné' in g.locator('.volet').inner_text(),'réponse dangereuse de l’IA bloquée'); cap('13-bloque')
-    g.click('text=Supprimer'); g.click('text=Annuler'); ok(g.locator('.ligne').count()==2,'suppression annulée')
-    g.click('nav >> text=Questions'); g.click('text=Proposer des questions'); g.click('text=Demander d’autres idées'); g.wait_for_timeout(1500); cap('14-questions')
-    g.click('nav >> text=Verrouiller'); g.wait_for_selector('text=Mot de passe oublié'); g.fill('#a','faux mot'); g.click('button:text-is("Ouvrir")'); attendre(g,"document.querySelector('.err').innerText"); g.fill('#a','motdepasse1'); g.click('button:text-is("Ouvrir")'); g.wait_for_selector('.piste'); ok(True,'verrouillage et réouverture')
-    brut=open(D+'/calque.coffre').read(); ok('lymphome' not in brut and 'médiast' not in brut,'fichier illisible sans mot de passe')
-    sans=b.new_context().new_page(); r=sans.goto(url.split('?')[0]); ok(r.status==403,'sans clé, accès refusé')
-    k=b.new_context(viewport=dict(width=1240,height=860),color_scheme='dark').new_page(); k.goto(url); k.wait_for_selector('.piste'); k.screenshot(path=S+'/20-sombre.png'); k.click('nav >> text=Comptes rendus'); k.locator('.ligne').first.click(); k.wait_for_selector('.volet'); k.screenshot(path=S+'/21-sombre.png')
-    k.set_viewport_size(dict(width=600,height=860)); k.screenshot(path=S+'/22-etroit.png'); ok(k.evaluate('document.documentElement.scrollWidth')<=600,'fenêtre étroite sans débordement')
-    ok(not dehors,'aucune demande vers internet '+str(dehors[:3])); b.close(); w.stop()
+    g.click('.haut >> text=Réglages'); g.click('text=Télécharger l’IA'); g.wait_for_selector('text=est installée sur ce PC', timeout=40000); ok(len(vus) >= 2 and vus[-1] == 'bytes=3000000-', 'téléchargement repris après coupure')
+    # Un PDF avec du texte
+    q = b.new_context().new_page(); t1, t2 = (open(f'{R}/ui/exemple/{n}.txt').read() for n in ('a1', 'a2'))
+    q.set_content('<pre style="font:13px Arial;white-space:pre-wrap">' + t1 + '</pre>'); q.pdf(path='/tmp/a1.pdf')
+    g.click('.haut >> text=Examens'); g.click('main >> text=Ajouter un compte rendu'); g.set_input_files('input[type=file]', '/tmp/a1.pdf'); g.wait_for_selector('textarea')
+    ok(g.input_value('input[type=date]') == '2026-06-03' and g.input_value('select') == 'TEP', 'PDF : date et type trouvés'); ok('SUVmax 11,4' in g.input_value('textarea'), 'PDF : texte lu')
+    g.click('text=Enregistrer'); g.wait_for_selector('.scene-corps')
+    # Une photo de travers, avec une ombre
+    q.set_viewport_size(dict(width=1240, height=1754)); q.set_content('<body style="margin:0;background:#fff"><pre style="padding:120px 110px;font:21px/1.55 Times New Roman;white-space:pre-wrap">' + t2 + '</pre>'); q.screenshot(path='/tmp/a2.png')
+    vrais = [(520, 610), (2440, 420), (2790, 3420), (260, 3560)]; photo('/tmp/a2.png', '/tmp/a2.jpg', vrais); photo('/tmp/a2.png', '/tmp/a2b.jpg', [(2790, 3420), (260, 3560), (520, 610), (2440, 420)])
+    g.locator('.arret.plus').click(); g.set_input_files('input[type=file]', '/tmp/a2.jpg'); g.wait_for_selector('.scene'); g.wait_for_timeout(400); cap('07-coins')
+    ok('a trouvé les bords' in txt(), 'bords de la feuille trouvés')
+    bx = g.locator('.scene canvas').first.bounding_box(); s = min((bx['width'] - 44) / 3000, (bx['height'] - 44) / 4000); ox, oy = bx['x'] + (bx['width'] - 3000 * s) / 2, bx['y'] + (bx['height'] - 4000 * s) / 2
+    g.mouse.move(ox + 520 * s, oy + 610 * s); g.mouse.down(); g.mouse.move(ox + 700 * s, oy + 800 * s, steps=4); cap('08-loupe'); ok(g.locator('.loupe').is_visible(), 'loupe pendant le déplacement'); g.mouse.up(); g.click('text=Remettre les bords trouvés')
+    g.click('text=C’est droit, continuer'); g.wait_for_selector('.chiffres', timeout=120000); lu = g.input_value('textarea'); open(S + '/ocr.txt', 'w').write(lu); cap('09-verifier', True)
+    sim = difflib.SequenceMatcher(None, ' '.join(t2.split()), ' '.join(lu.split()), autojunk=False).ratio(); ok(sim > .97, f'photo de travers : {sim:.1%} du texte juste'); ok(g.input_value('input[type=date]') == '2026-09-15', 'photo : date trouvée')
+    g.click('text=Enregistrer'); ok('Vérifiez' in g.locator('.pied .err').inner_text(), 'photo : vérification obligatoire'); g.click('text=J’ai vérifié ces chiffres'); g.click('text=Enregistrer'); g.wait_for_selector('.scene-corps')
+    ok('22 → 9 mm' in txt(), 'comparaison PDF puis photo')
+    attendre(g, "!document.querySelector('#etatia').innerText.includes('écrit')"); g.wait_for_timeout(300); ok('plus simple' in txt('.histoire'), 'histoire racontée par l’IA'); cap('10-ia', True)
+    g.locator('.fait', has_text='vertèbre L3').click(); ok('99' not in txt(), 'réponse dangereuse de l’IA bloquée')
+    g.click('text=Retour à l’examen'); g.click('text=Supprimer'); g.click('text=Annuler'); ok(g.locator('.arret').count() == 3, 'suppression annulée')
+    g.click('.haut >> text=Questions'); g.click('text=Proposer des questions'); g.click('text=Demander d’autres idées'); g.wait_for_timeout(1500); cap('11-questions')
+    # Une photo à l'envers
+    g.click('.haut >> text=Examens'); g.locator('.arret.plus').click(); g.set_input_files('input[type=file]', '/tmp/a2b.jpg'); g.wait_for_selector('.scene'); g.click('text=C’est droit, continuer'); g.wait_for_selector('.chiffres', timeout=180000)
+    lu = g.input_value('textarea'); sim = difflib.SequenceMatcher(None, ' '.join(t2.split()), ' '.join(lu.split()), autojunk=False).ratio(); ok(sim > .97, f'photo à l’envers : {sim:.1%} du texte juste'); g.click('.pied >> text=Annuler')
+    g.click('.haut >> text=Verrouiller'); g.wait_for_selector('text=Mot de passe oublié'); g.fill('#a', 'faux mot'); g.click('button:text-is("Ouvrir")'); attendre(g, "document.querySelector('.err').innerText"); g.fill('#a', 'motdepasse1'); g.click('button:text-is("Ouvrir")'); g.wait_for_selector('.scene-corps'); ok(True, 'verrouillage et réouverture')
+    brut = open(D + '/calque.coffre').read(); ok('lymphome' not in brut and 'médiast' not in brut, 'fichier illisible sans mot de passe')
+    ok(b.new_context().new_page().goto(url.split('?')[0]).status == 403, 'sans clé, accès refusé')
+    k = b.new_context(viewport=dict(width=1240, height=860), color_scheme='dark').new_page(); k.goto(url); k.wait_for_selector('.scene-corps'); k.wait_for_timeout(300); k.screenshot(path=S + '/20-sombre.png')
+    k.set_viewport_size(dict(width=560, height=860)); k.wait_for_timeout(200); k.screenshot(path=S + '/21-etroit.png'); ok(k.evaluate('document.documentElement.scrollWidth') <= 560, 'fenêtre étroite sans débordement')
+    ok(not dehors, 'aucune demande vers internet ' + str(dehors[:3]))
 except Exception as e:
-    try: g.screenshot(path=S+'/99-erreur.png')
-    except Exception: pass
-    errs.append(repr(e)[:600])
-finally: p.kill()
+    g.screenshot(path=S + '/99-erreur.png'); errs.append(repr(e)[:700])
+finally:
+    p.kill(); b.close(); w.stop()
 print('\n'.join(errs) or 'TOUT EST BON'); sys.exit(bool(errs))

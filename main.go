@@ -197,7 +197,7 @@ func (a *App) routes() http.Handler {
 			erreur(w, 401, "Calque est verrouillé.")
 			return
 		}
-		tsv, err := lirePhoto(r.Context(), a.extras, http.MaxBytesReader(w, r.Body, 40<<20))
+		tsv, err := lirePhoto(r.Context(), a.extras, r.URL.Query().Get("psm"), http.MaxBytesReader(w, r.Body, 40<<20))
 		if err != nil {
 			erreur(w, 500, err.Error())
 			return

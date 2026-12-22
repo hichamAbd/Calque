@@ -25,14 +25,17 @@ func cheminTesseract(extras string) string {
 }
 
 // La photo passe directement en mémoire : elle n'est jamais écrite sur le disque.
-func lirePhoto(ctx context.Context, extras string, image io.Reader) (string, error) {
+func lirePhoto(ctx context.Context, extras, psm string, image io.Reader) (string, error) {
+	if psm != "3" && psm != "6" && psm != "11" {
+		psm = "4"
+	}
 	t := cheminTesseract(extras)
 	if t == "" {
 		return "", errors.New("La lecture des photos n’est pas installée. Réinstallez Calque.")
 	}
 	ctx, fin := context.WithTimeout(ctx, 4*time.Minute)
 	defer fin()
-	arg := []string{"stdin", "stdout", "-l", "fra", "--psm", "4", "tsv"}
+	arg := []string{"stdin", "stdout", "-l", "fra", "--psm", psm, "tsv"}
 	if d := filepath.Join(extras, "tesseract", "tessdata"); existe(d) {
 		arg = append([]string{"--tessdata-dir", d}, arg...)
 	}

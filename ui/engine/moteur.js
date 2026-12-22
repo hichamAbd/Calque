@@ -426,53 +426,69 @@ function coteLobe(a, b) {
 
 /* ---------- Suivi d'un compte rendu à l'autre ---------- */
 
-export const SUR = 70, PEUT = 40, MARGE = 12;
+export const SUR = 75, MARGE = 12;
+const VAGUES = ['poumon', 'mediastin', 'os', 'cerveau', 'cervical', 'foie', 'sein', 'vertebre', 'cote', 'rein', 'thyroide', 'prostate', 'aorte'];
 
-// decisions : { "idA|idB": true|false }, les réponses de l'utilisateur
+// Une preuve que c'est bien la même chose, au-delà de la zone : une mesure qui se suit,
+// l'ancienne valeur citée par le radiologue, ou un mot comme « stable » ou « régression ».
+function preuve(a, b) {
+  if (b.dit === 'nouveau') return false;
+  if (b.mmAvant !== null && a.mm !== null && Math.abs(b.mmAvant - a.mm) <= 1.5) return true;
+  if (b.suvAvant !== null && a.suv !== null && Math.abs(b.suvAvant - a.suv) < 0.3) return true;
+  if (b.mmAvant !== null && a.mm !== null && Math.abs(b.mmAvant - a.mm) > 4) return false;
+  if (a.detail && a.detail === b.detail) return true;
+  if (a.mm !== null && b.mm !== null && b.mm / a.mm > 0.6 && b.mm / a.mm < 1.7) return true;
+  return ['stable', 'petit', 'grand', 'disparu'].includes(b.dit);
+}
+function sur(a, b, n) {
+  if (n < SUR - (a.site === b.site && a.site && !VAGUES.includes(a.site) ? 5 : 0)) return false;
+  if (!a.site || !b.site) return false;
+  if (a.pluriel !== b.pluriel && a.mm === null) return false;
+  return VAGUES.includes(a.site) || VAGUES.includes(b.site) || a.site !== b.site ? preuve(a, b) : true;
+}
+
+// decisions : { "idA|idB": true|false }, ce que l'utilisateur a relié ou séparé
 export function suivre(reps, decisions = {}) {
   const tries = [...reps].sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
-  const pistes = [], questions = [];
+  const pistes = [], proches = [];
   const dec = (x, y) => decisions[`${x}|${y}`];
   for (const r of tries) {
     const fs = analyser(r), pos = fs.filter(f => !f.nie), neg = fs.filter(f => f.nie);
     const prises = new Set(), liees = new Set(), paires = [];
-    pistes.forEach((p, i) => { const d = p.points[p.points.length - 1]; if (d.f) pos.forEach((f, j) => {
+    pistes.forEach((p, i) => { const d = p.points[p.points.length - 1]; if (d.f && d.f.dit !== 'disparu') pos.forEach((f, j) => {
       const q = dec(d.f.id, f.id); let n = proche(d.f, f, false);
       if (q === true) n = 999; if (q === false) n = 0;
-      if (n >= PEUT) paires.push({ i, j, n, q });
+      if (n >= 40) paires.push({ i, j, n, a: d.f, b: f });
     }); });
     paires.sort((a, b) => b.n - a.n);
     for (const x of paires) {
       if (prises.has(x.i) || liees.has(x.j)) continue;
       const rival = Math.max(0, ...paires.filter(y => y !== x && (y.i === x.i && !liees.has(y.j) || y.j === x.j && !prises.has(y.i))).map(y => y.n));
-      const p = pistes[x.i], f = pos[x.j], d = p.points[p.points.length - 1].f;
-      if (x.n === 999 || x.n >= SUR && x.n - rival >= MARGE) {
-        p.points.push({ rep: r.id, date: r.date, examen: r.examen, f }); prises.add(x.i); liees.add(x.j);
-      } else if (!questions.some(q => q.b.id === f.id)) questions.push({ a: d, b: f, repA: p.points[p.points.length - 1].rep, repB: r.id, n: x.n });
+      if (x.n === 999 || sur(x.a, x.b, x.n) && x.n - rival >= MARGE) {
+        pistes[x.i].points.push({ rep: r.id, date: r.date, examen: r.examen, f: x.b }); prises.add(x.i); liees.add(x.j);
+      } else proches.push({ a: x.a.id, b: x.b.id });
     }
-    // « Pas de », « disparition de » : on demande avant de dire « disparu »
+    // « Pas d'adénopathie rétropéritonéale » : ce qui était exactement là ne se voit plus
     for (const f of neg) {
       if (f.nuance || !f.site) continue;
-      const c = pistes.map((p, i) => ({ p, i, d: p.points[p.points.length - 1].f })).filter(x => x.d && !prises.has(x.i) && !questions.some(q => q.a.id === x.d.id) && (proche(x.d, f, false) >= 60 || x.d.site && siteDe(x.d.site).r === siteDe(f.site).r && compat(x.d.groupe, f.groupe) > 20 && ['poumon', 'mediastin', 'os', 'cerveau'].includes(f.site)));
-      for (const x of c) {
-        const q = dec(x.d.id, f.id);
-        if (q === true) { x.p.points.push({ rep: r.id, date: r.date, examen: r.examen, f: null, disparu: true, phrase: f.phrase }); prises.add(x.i); }
-        else if (q === undefined) questions.push({ a: x.d, b: f, repA: x.p.points[x.p.points.length - 1].rep, repB: r.id, n: 0, disparu: true });
-      }
+      pistes.forEach((p, i) => {
+        const d = p.points[p.points.length - 1];
+        if (!d.f || prises.has(i) || d.f.dit === 'disparu' || d.f.site !== f.site || compat(d.f.groupe, f.groupe) < 25 && !(d.f.groupe === f.groupe)) return;
+        if (proche(d.f, f, false) < 60 || dec(d.f.id, f.id) === false) return;
+        p.points.push({ rep: r.id, date: r.date, examen: r.examen, f: null, disparu: true, phrase: f.phrase, negId: f.id }); prises.add(i);
+      });
     }
     pos.forEach((f, j) => { if (!liees.has(j)) pistes.push({ id: f.id, points: [{ rep: r.id, date: r.date, examen: r.examen, f }] }); });
   }
   const dernier = tries[tries.length - 1];
-  for (const p of pistes) {
-    Object.assign(p, etatDe(p, dernier, tries));
-    const id = p.points[p.points.length - 1].f?.id, id0 = p.points[0].f?.id;
-    if (questions.some(q => q.a.id === id || q.b.id === id0)) p.etat = 'aconfirmer';
-  }
-  return { pistes, questions, tries };
+  // Dit disparu il y a plusieurs examens : ce n'est plus de l'actualité
+  const vives = pistes.filter(p => { const d = p.points[p.points.length - 1]; return d.rep === dernier.id || !(d.disparu || d.f.dit === 'disparu'); });
+  for (const p of vives) Object.assign(p, etatDe(p, dernier, tries));
+  return { pistes: vives, tries, proches };
 }
 
 export const ETATS = {
-  nouveau: 'Nouveau', grand: 'Plus grand', stable: 'Stable', petit: 'Plus petit', disparu: 'Disparu', absent: 'Non mentionné', seul: 'Décrit une fois', mixte: 'Évolution mixte', aconfirmer: 'À confirmer',
+  nouveau: 'Nouveau', grand: 'Plus grand', stable: 'Stable', petit: 'Plus petit', disparu: 'Disparu', absent: 'Non mentionné', seul: 'Décrit une fois', mixte: 'Évolution mixte',
 };
 
 // Écarts considérés comme une simple différence de mesure
@@ -504,7 +520,7 @@ function etatDe(p, dernier, tries) {
   // Repères : l'examen précédent, sinon les anciennes valeurs citées par le radiologue
   let ref = prev ? { ...prev.f } : null, cite = false;
   if (!ref && (d.f.mmAvant !== null || d.f.suvAvant !== null)) { ref = { mm: d.f.mmAvant, suv: d.f.suvAvant }; cite = true; }
-  if (!ref) return { ...base, etat: d.f.dit && d.f.dit !== 'disparu' ? d.f.dit : tries.length > 1 && tries[0].id !== d.rep ? 'nouveau' : 'seul', dit: d.f.dit, ...(d.f.dit !== 'nouveau' && !d.f.dit && tries.length > 1 && tries[0].id !== d.rep ? { notes: ['Pas décrit dans les comptes rendus précédents que vous avez ajoutés.'] } : {}) };
+  if (!ref) return { ...base, etat: d.f.dit && d.f.dit !== 'disparu' ? d.f.dit : 'seul', dit: d.f.dit, ...(d.f.dit !== 'nouveau' && !d.f.dit && tries.length > 1 && tries[0].id !== d.rep ? { notes: ['Pas décrit dans les comptes rendus précédents que vous avez ajoutés.'] } : {}) };
   const c = comparer(ref, d.f), s = [c.mm, c.suv].filter(Boolean).map(x => x.sens);
   let etat;
   if (!s.length) etat = d.f.dit && d.f.dit !== 'nouveau' ? d.f.dit : 'stable';
@@ -568,6 +584,12 @@ export function termes(texte) {
     if (i < 0) out.push({ a, b, g: GLOSSAIRE[k] }); else if (b - a > out[i].b - out[i].a) out[i] = { a, b, g: GLOSSAIRE[k] };
   } });
   return out.sort((x, y) => x.a - y.a);
+}
+
+// L'histoire racontée : pourquoi l'examen, puis ce qu'il conclut
+export function indicationDe(texte) {
+  const p = phrases(texte).filter(x => x.section === 'indication');
+  return p.length ? texte.slice(p[0].debut, p[p.length - 1].fin).replace(/^\s*(?:indications?|renseignements? cliniques?|motif|contexte)[^:\n]{0,25}:?\s*/i, '').replace(/\s+/g, ' ').trim() : '';
 }
 
 export function conclusionDe(texte) {

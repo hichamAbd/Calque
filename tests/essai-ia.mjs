@@ -1,6 +1,6 @@
 // Essai d'un vrai modèle sur des passages fictifs. Usage : node essai-ia.mjs URL NOM
 import { writeFileSync } from 'node:fs';
-import { demandePassage, demandeConclusion, demandeQuestions, demander } from '../ui/engine/ia.js';
+import { demandePassage, demandeHistoire, demandeQuestions, demander } from '../ui/engine/ia.js';
 const [url, nom] = process.argv.slice(2);
 const P = [
   "Régression de l'adénopathie sus-claviculaire gauche, mesurant 9 mm contre 22 mm, SUVmax à 2,1 contre 11,4.",
@@ -16,7 +16,7 @@ const P = [
   "Discopathie dégénérative L4-L5 avec protrusion discale médiane sans conflit radiculaire.",
   "Embolie pulmonaire segmentaire du lobe inférieur droit, sans retentissement cardiaque droit.",
 ];
-const C = ["Bonne réponse métabolique partielle. Score de Deauville 3 au niveau du médiastin. Nodule du lobe inférieur gauche de 8 mm à contrôler.", "Atteinte ganglionnaire sus et sous-diaphragmatique. Foyer osseux de L3 suspect. Score de Deauville 5.", "Pas d'argument en faveur d'une évolution tumorale. Réponse métabolique complète, Deauville 2."];
+const C = [["Évaluation après 2 cures de chimiothérapie d'un lymphome.", "Bonne réponse métabolique partielle. Score de Deauville 3 au niveau du médiastin. Nodule du lobe inférieur gauche de 8 mm à contrôler."], ["Bilan initial d'un lymphome.", "Atteinte ganglionnaire sus et sous-diaphragmatique. Foyer osseux de L3 suspect. Score de Deauville 5."], ["", "Pas d'argument en faveur d'une évolution tumorale. Réponse métabolique complète, Deauville 2."], ["Douleurs lombaires, surveillance d'un cancer du sein.", "Pas de lésion osseuse suspecte. Discopathie L5-S1. Stabilité du nodule surrénalien gauche de 14 mm, évoquant un adénome. Lame d'épanchement pleural droit, nouvelle."], ["Toux persistante.", "Condensation du lobe inférieur gauche d'allure infectieuse. Adénopathies médiastinales infracentimétriques, probablement réactionnelles. Contrôle conseillé après traitement."]];
 const Q = "- Ganglion au-dessus de la clavicule gauche : plus petit, 22 mm puis 9 mm, SUV 11,4 puis 2,1.\n- Nodule du poumon gauche de 8 mm : nouveau, à contrôler.\n- Kyste du rein gauche : stable, 32 mm.\n- Foyer de la vertèbre L3 : SUV 5,1 puis 2,9.";
 let jetons = 0, ms = 0, lu = 0, luMs = 0;
 const parler = async d => {
@@ -28,7 +28,7 @@ const parler = async d => {
 let dernier = ''; const L = [`# ${nom}`]; let bons = 0, premiers = 0, n = 0; const t0 = Date.now();
 const faire = async (d, s) => { n++; const r = await demander(parler, d, s); if (r.ok) bons++; if (r.ok && !r.essai) premiers++; L.push('', `> ${s}`, r.ok ? `OK (essai ${r.essai + 1})` : `REFUSÉ ${r.pb.join(', ')} :: ${dernier}`); if (r.simple) L.push('simple: ' + r.simple); if (r.questions) L.push(...r.questions.map(q => '- ' + q)); };
 for (const p of P) await faire(demandePassage(p), p);
-for (const c of C) await faire(demandeConclusion(c), c);
+for (const [i, c] of C) await faire(demandeHistoire(i, c), i + ' ' + c);
 await faire(demandeQuestions(Q), Q);
 L.splice(1, 0, `Acceptés ${bons}/${n}, du premier coup ${premiers}. Écriture ${(jetons / ms * 1000).toFixed(1)} jetons/s, lecture ${(lu / luMs * 1000).toFixed(1)} jetons/s. Total ${((Date.now() - t0) / 1000).toFixed(0)} s.`);
 console.log(L.join('\n')); writeFileSync(`essai-${nom}.md`, L.join('\n'));

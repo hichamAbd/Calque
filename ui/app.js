@@ -1,12 +1,13 @@
 import * as M from './engine/moteur.js';
 import { EXAMENS, GLOSSAIRE } from './engine/lexique.js';
-import { demandePassage, demandeConclusion, demandeQuestions, demander } from './engine/ia.js';
+import * as RE from './engine/recit.js';
+import { demandePassage, demandeHistoire, demandeQuestions, demander } from './engine/ia.js';
 import { h, svg, bouton, api, annoncer, confirmer, taille, cle, pluriel } from './outils.js';
 
 const app = document.getElementById('app');
 const AUJ = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const VIDE = () => ({ v: 1, rapports: [], decisions: {}, ia: {}, questions: [], reglages: { auto: true } });
-let D = VIDE(), E = {}, vue = 'evolution', arg = null, demo = null, suivi = null, choix = null;
+let D = VIDE(), E = {}, vue = 'frise', arg = null, demo = null, suivi = null, choix = null;
 const doc = () => demo || D;
 
 /* ---------- Données ---------- */
@@ -46,7 +47,7 @@ function ecranOuvrir(msg) {
     bouton('Mot de passe oublié', async () => { if (await confirmer('Tout effacer ?', 'Le mot de passe ne peut pas être retrouvé. Vous pouvez effacer les comptes rendus enregistrés et repartir de zéro avec vos fichiers d’origine.', 'Tout effacer', true)) { try { await api('effacer', {}); ecranCreer(); } catch (x) { err.textContent = x.message; } } }, 'nu'));
   app.replaceChildren(h('.porte', f)); f.querySelector('#a').focus();
 }
-async function verrou(msg) { arreterIA(); await file; await api('fermer', {}).catch(() => 0); D = VIDE(); demo = suivi = choix = null; vue = 'evolution'; ecranOuvrir(msg); }
+async function verrou(msg) { arreterIA(); await file; await api('fermer', {}).catch(() => 0); D = VIDE(); demo = suivi = choix = null; vue = 'frise'; arg = null; ecranOuvrir(msg); }
 async function entrer() {
   D = Object.assign(VIDE(), await api('donnees')); E = await api('etat'); recalculer(); peindre(); suivreIA(); lancerIA();
 }
@@ -54,155 +55,178 @@ let geste = Date.now(); for (const e of ['pointerdown', 'keydown', 'wheel', 'poi
 setInterval(() => { if (Date.now() - geste > 20 * 60e3 && document.querySelector('.cadre') && !travail && E.ia?.etape === '') verrou('Calque s’est verrouillé après 20 minutes sans activité.'); }, 15e3);
 
 /* ---------- Cadre ---------- */
-function aller(v, a = null) { if (abandon) { abandon.abort(); abandon = null; } vue = v; arg = a; choix = null; peindre(); document.querySelector('main')?.scrollTo(0, 0); }
+let ouvert = null; // la piste regardée de près
+function aller(v, a = null) { if (abandon) { abandon.abort(); abandon = null; } vue = v; arg = a; choix = null; ouvert = null; peindre(); scrollTo(0, 0); lancerIA(); }
 function peindre() {
-  const d = doc(), lien = (v, t, n) => h('button.l', { type: 'button', 'aria-current': vue === v || v === 'rapports' && vue === 'rapport' ? 'page' : null, onclick: () => aller(v) }, t, n ? h('span', n) : null);
-  const m = h('main'), haut = document.querySelector('main')?.scrollTop || 0;
-  const cadre = h('.cadre', h('nav', h('.marque', h('img', { src: 'icone.svg', alt: '' }), h('span', 'Calque')),
-    bouton('Ajouter un compte rendu', () => { if (demo) quitterDemo(); aller('ajout'); }, 'p'),
-    lien('evolution', 'Évolution'), lien('rapports', 'Comptes rendus', d.rapports.length), lien('questions', 'Questions au médecin', d.questions.filter(q => !q.fait).length), lien('reglages', 'Réglages'),
-    h('.bas', h('div', { id: 'etatia' }), bouton('Verrouiller', () => verrou(), 'nu'))), m);
-  const w = h('.w' + (['rapport', 'ajout'].includes(vue) ? '.large' : ''));
+  const d = doc(), y = scrollY, lien = (v, t, n) => h('button.l', { type: 'button', 'aria-current': vue === v || v === 'frise' && vue === 'rapport' ? 'page' : null, onclick: () => aller(v) }, t, n ? h('span', n) : null);
+  const w = h('main.w' + (vue === 'frise' || vue === 'rapport' || vue === 'ajout' ? '.large' : ''));
   if (demo) w.append(h('.bandeau.feuille', h('p', h('b', 'Exemple fictif. '), 'Ces comptes rendus sont inventés et ne seront pas enregistrés.'), bouton('Quitter l’exemple', quitterDemo)));
-  w.append(...[VUES[vue]()].flat(3).filter(Boolean)); m.append(w);
-  app.replaceChildren(cadre); m.scrollTop = haut; peindreEtatIA();
+  w.append(...[VUES[vue]()].flat(3).filter(Boolean));
+  app.replaceChildren(h('.cadre', h('header.haut', h('.marque', h('img', { src: 'icone.svg', alt: '' }), h('span', 'Calque')),
+    h('nav', { 'aria-label': 'Menu' }, lien('frise', 'Examens'), lien('questions', 'Questions au médecin', d.questions.filter(q => !q.fait).length), lien('reglages', 'Réglages')),
+    h('div', { id: 'etatia' }), bouton('Verrouiller', () => verrou(), 'nu')), w));
+  scrollTo(0, y); peindreEtatIA();
 }
 async function ouvrirDemo() {
   const r = await Promise.all(['a1', 'a2', 'a3'].map(async n => { const texte = await (await fetch(`exemple/${n}.txt`)).text(); return { id: n, texte, date: M.devinerDate(texte), examen: M.devinerExamen(texte), source: 'exemple' }; }));
-  arreterIA(); demo = { ...VIDE(), rapports: r }; recalculer(); aller('evolution'); lancerIA();
+  arreterIA(); demo = { ...VIDE(), rapports: r }; recalculer(); aller('frise');
 }
-function quitterDemo() { arreterIA(); demo = null; recalculer(); aller('evolution'); lancerIA(); }
+function quitterDemo() { arreterIA(); demo = null; recalculer(); aller('frise'); }
 
-/* ---------- Dessin superposé ---------- */
-function calque(p) {
-  const pts = p.points.filter(x => x.f), mm = pts.filter(x => x.f.mm), su = pts.filter(x => x.f.suv), fin = p.etat === 'disparu' || p.etat === 'absent';
-  if (mm.length) {
-    const max = Math.max(...mm.map(x => x.f.mm)), der = mm[mm.length - 1], c = mm.map(x => {
-      const r = Math.max(4, x.f.mm / max * 48); return `<circle class="${x === der && !fin ? 'c1' : 'c0'}" cx="56" cy="56" r="${r.toFixed(1)}"/>`; });
-    if (mm.length === 1 && der.f.mmAvant && !fin) { const M2 = Math.max(max, der.f.mmAvant); return svg(`<svg viewBox="0 0 112 112" role="img" aria-label="Tailles superposées"><circle class="c0" cx="56" cy="56" r="${der.f.mmAvant / M2 * 48}"/><circle class="c1" cx="56" cy="56" r="${Math.max(4, der.f.mm / M2 * 48)}"/></svg>`); }
-    return svg(`<svg viewBox="0 0 112 112" role="img" aria-label="Tailles superposées">${c.join('')}</svg>`);
-  }
-  if (su.length) {
-    const v = su.map(x => x.f.suv); if (v.length === 1 && su[0].f.suvAvant) v.unshift(su[0].f.suvAvant);
-    const max = Math.max(...v), n = v.length, l = Math.min(22, 84 / n - 6), x0 = 56 - (n * (l + 8) - 8) / 2;
-    return svg(`<svg viewBox="0 0 112 112" role="img" aria-label="Activité SUV par examen">${v.map((s, i) => { const t = Math.max(4, s / max * 74); return `<rect class="br" x="${x0 + i * (l + 8)}" y="${92 - t}" width="${l}" height="${t}" rx="4" fill-opacity="${i === n - 1 && !fin ? .85 : .28}"/>`; }).join('')}<text x="56" y="108" text-anchor="middle">SUV</text></svg>`);
-  }
-  return svg('<svg viewBox="0 0 112 112" role="img" aria-label="Pas de mesure"><circle class="rien" cx="56" cy="56" r="34"/><text x="56" y="60" text-anchor="middle">sans mesure</text></svg>');
-}
-
-/* ---------- Évolution ---------- */
-const GROUPES = [['grand', 'Plus grand ou plus actif'], ['nouveau', 'Nouveau'], ['mixte', 'Évolution mixte', 'une mesure monte, l’autre baisse'], ['petit', 'Plus petit ou moins actif'], ['stable', 'Stable'], ['disparu', 'Disparu', 'le radiologue l’écrit'], ['absent', 'Non mentionné dans le dernier compte rendu'], ['seul', 'Décrit, sans comparaison possible']];
+/* ---------- Frise ---------- */
 const extrait = (r, [a, b]) => rap(r).texte.slice(a, b).replace(/\s+/g, ' ').trim();
-const mesureTxt = f => [f.mm !== null && M.fmt(f.mm) + ' mm', f.suv !== null && 'SUV ' + M.fmtS(f.suv)].filter(Boolean).join(' · ') || 'sans mesure';
+const phraseDe = x => x.f ? x.f.phrase : x.phrase;
+const cleHist = r => 'h' + cle(M.indicationDe(r.texte) + '|' + M.conclusionDe(r.texte));
 
-function chiffres(p) {
-  const c = p.comp || {}, l = [];
-  if (c.mm) l.push([h('i', M.fmt(c.mm.avant) + ' mm → '), h('b', M.fmt(c.mm.apres) + ' mm')]);
-  if (c.suv) l.push([h('i', 'SUV ' + M.fmtS(c.suv.avant) + ' → '), h('b', M.fmtS(c.suv.apres))]);
-  if (!l.length) { const f = [...p.points].reverse().find(x => x.f)?.f; if (f && (f.mm !== null || f.suv !== null)) l.push([h('b', mesureTxt(f))]); }
-  return l.length ? h('p.vals', l.map((x, i) => [i ? h('span.sep', '·') : '', x])) : null;
+function frise(R, r) {
+  return h('.frise.sans-impr', h('.rail', R.map(e => h('button.arret', { type: 'button', 'aria-current': e === r ? 'date' : null, onclick: () => aller('frise', e.id) }, h('i'), h('b', M.dateFr(e.date, 1)), h('span', M.examenDe(e.examen).nom))),
+    demo ? null : h('button.arret.plus', { type: 'button', onclick: () => aller('ajout') }, h('i', '+'), h('b', 'Ajouter'), h('span', 'un examen'))));
 }
-const ouverts = new Set();
-function carte(p) {
-  const f = [...p.points].reverse().find(x => x.f)?.f, art = h('article.piste.feuille');
-  const remplir = () => {
-    const oui = ouverts.has(p.id), notes = [...(p.notes || [])];
-    if (p.comp?.mm && p.comp.mm.sens === 0 && p.comp.mm.d !== 0) notes.unshift('Un écart de moins de 2 mm entre deux examens est une différence de mesure courante.');
-    if (p.comp?.suv && p.comp.suv.sens === 0 && p.comp.suv.d !== 0) notes.push('Un SUV qui varie de moins de 30 % est souvent considéré comme peu changé.');
-    if (p.cite) notes.push('L’ancienne mesure est celle que cite le radiologue.');
-    const d0 = p.points.at(-1), dit = doc().ia[cle(extrait(d0.rep, d0.f ? d0.f.phrase : d0.phrase))];
-    art.replaceChildren(calque(p), h('div', h('h3', p.nom.type, ' ', h('em', p.nom.lieu)), chiffres(p), dit?.simple && h('p', { style: 'margin-top:7px;max-width:66ch' }, dit.simple), notes.map(n => h('p.note', n)),
-      bouton(oui ? 'Replier' : 'Ce qu’écrit le radiologue', () => { oui ? ouverts.delete(p.id) : ouverts.add(p.id); remplir(); }, 'nu', { 'aria-expanded': String(oui), style: 'margin:6px 0 0 -9px' })));
-    if (oui) art.append(h('.points', [...p.points].reverse().map(x => h('.point', h('.d', M.dateFr(x.date, 1), h('span', M.examenDe(x.examen).nom), x.f && h('span', mesureTxt(x.f))),
-      h('div', h('blockquote', '« ', extrait(x.rep, x.f ? x.f.phrase : x.phrase), ' »'), bouton('Voir l’explication', () => { aller('rapport', x.rep); choisir(x.f ? x.f.phrase : x.phrase); }, 'nu', { style: 'margin-left:-9px' }))))));
-  };
-  remplir(); return art;
+
+/* Le corps, vu de face */
+const CORPS = '<path class="peau" d="M150 6C171 6 185 23 185 47C185 65 178 80 168 89L169 104C171 113 183 118 199 123C221 129 232 140 236 162L249 260L256 334C257 345 243 349 239 338L220 264L207 190L204 252C203 276 210 300 213 330C218 366 216 400 211 440L201 552L166 552L157 454C156 442 154 436 150 436C146 436 144 442 143 454L134 552L99 552L89 440C84 400 82 366 87 330C90 300 97 276 96 252L93 190L80 264L61 338C57 349 43 345 44 334L51 260L64 162C68 140 79 129 101 123C117 118 129 113 131 104L132 89C122 80 115 65 115 47C115 23 129 6 150 6Z"/>'
+  + '<g class="organes"><path d="M143 142c-17-4-33 16-37 46-3 22-4 42 0 50 12 0 27-6 36-14Z"/><path d="M157 142c17-4 33 16 37 46 3 22 4 42 0 50-11 0-22-5-29-12l-8-18Z"/><path d="M108 246c18-7 44-7 60 2-6 16-30 34-54 36-7-10-9-26-6-38Z"/><path d="M175 252c12-2 20 6 17 20-3 13-15 20-26 17 8-9 10-24 9-37Z"/><path d="M121 288c-9 0-13 9-11 19s8 14 14 10 5-10 3-14 3-15-6-15ZM179 288c9 0 13 9 11 19s-8 14-14 10-5-10-3-14-3-15 6-15Z"/><path d="M137 400c0-9 26-9 26 0s-5 16-13 16-13-7-13-16Z"/></g>';
+const COUL = { grand: 'grand', nouveau: 'nouveau', mixte: 'grand', petit: 'petit', disparu: 'petit', stable: 'stable', vu: 'vu', absent: 'absent' };
+function corps(L) {
+  const pris = [], pts = [];
+  for (const x of L) {
+    if (x.d.classe === 'absent') continue; const p = RE.place(x.d.lieu); if (!p) continue;
+    const f = x.p.points.at(-1).f, mm = f?.mm, r = mm ? Math.min(23, 5 + Math.sqrt(mm) * 1.75) : 9, av = x.p.comp?.mm && x.p.comp.mm.sens ? Math.min(25, 5 + Math.sqrt(x.p.comp.mm.avant) * 1.75) : 0;
+    let [cx, cy] = p; const R0 = Math.max(r, 10);
+    for (let k = 0; k < 40 && pris.some(q => Math.hypot(q[0] - cx, q[1] - cy) < q[2] + R0 + 1); k++) { const a = k * 2.4, e = 5 + k * 1.5; cx = p[0] + Math.cos(a) * e; cy = p[1] + Math.sin(a) * e; }
+    pris.push([cx, cy, R0]); pts.push({ ...x, cx, cy, r, av });
+  }
+  const s = svg(`<svg viewBox="28 0 244 584" class="corps" role="group" aria-label="Où se trouvent les éléments, corps vu de face">${CORPS}<text class="cote" x="92" y="576" text-anchor="middle">côté droit</text><text class="cote" x="208" y="576" text-anchor="middle">côté gauche</text></svg>`);
+  for (const q of pts) {
+    const g = svg(`<svg><g class="pt ${COUL[q.d.classe]}${q.d.classe === 'disparu' ? ' vide' : ''}" tabindex="0" role="button"><circle class="zone" cx="${q.cx}" cy="${q.cy}" r="${Math.max(q.r, 15)}"/>${q.av ? `<circle class="avant" cx="${q.cx}" cy="${q.cy}" r="${q.av}"/>` : ''}<circle class="rond" cx="${q.cx}" cy="${q.cy}" r="${q.r}"/><text x="${q.cx}" y="${q.cy + 4}" text-anchor="middle">${q.n}</text></g></svg>`).firstElementChild;
+    g.setAttribute('aria-label', `${q.n}. ${q.d.nom} ${q.d.ou} ${q.d.verbe}`); g.dataset.n = q.n; if (ouvert === q.p.id) g.classList.add('choisi');
+    const f = () => ouvrir(q.p.id); g.onclick = f; g.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); f(); } };
+    g.onpointerenter = () => lier(q.n, true); g.onpointerleave = () => lier(q.n, false); s.append(g);
+  }
+  return s;
 }
-function phraseResume() {
-  const c = M.resume(suivi), l = [], a = (k, un, des) => c[k] && l.push(`${c[k]} ${c[k] > 1 ? des : un}`);
-  a('grand', 'plus grand ou plus actif', 'plus grands ou plus actifs'); a('nouveau', 'nouveau', 'nouveaux'); a('mixte', 'd’évolution mixte', 'd’évolution mixte'); a('petit', 'plus petit ou moins actif', 'plus petits ou moins actifs'); a('stable', 'stable', 'stables'); a('disparu', 'disparu', 'disparus'); a('absent', 'non mentionné', 'non mentionnés'); a('aconfirmer', 'à confirmer', 'à confirmer');
-  return l.length ? `Sur ${pluriel(suivi.pistes.length, 'élément suivi', 'éléments suivis')} : ${l.join(', ')}.` : '';
+const lier = (n, oui) => document.querySelectorAll(`[data-n="${n}"]`).forEach(e => e.classList.toggle('vise', oui));
+function ouvrir(id) { const y = scrollY; ouvert = ouvert === id ? null : id; peindre(); scrollTo(0, y); lancerIA(); if (ouvert && innerWidth < 860) document.querySelector('.cote-recit')?.scrollIntoView(); }
+
+function etatExamen(id) { // l'état vu depuis cet examen : on ne regarde que lui et les précédents
+  const i = suivi.tries.findIndex(r => r.id === id), T = suivi.tries.slice(0, i + 1), s = i === suivi.tries.length - 1 ? suivi : M.suivre(T, doc().decisions);
+  const L = RE.trier(s.pistes.map(p => ({ p, d: RE.dire(p, i === 0) }))); L.forEach((x, k) => x.n = k + 1); return { L, i, prec: T[i - 1], s };
 }
-function vueEvolution() {
-  const d = doc(), R = suivi.tries;
-  if (!d.rapports.length) return h('.vide', svg('<svg viewBox="0 0 512 440"><g transform="translate(0,-60)"><rect x="92" y="128" width="236" height="292" rx="20" fill="var(--feuille)" stroke="var(--trait)" stroke-width="3" transform="rotate(-9 210 274)"/><rect x="172" y="100" width="248" height="306" rx="20" fill="var(--feuille)" stroke="var(--trait)" stroke-width="3" transform="rotate(5 296 253)"/><circle class="c0" style="stroke-width:7;stroke-dasharray:22 17" cx="286" cy="262" r="98"/><circle class="c1" style="stroke-width:9" cx="286" cy="262" r="55"/></g></svg>'),
-    h('h1', 'Posez vos comptes rendus l’un sur l’autre'), h('p', 'Calque les lit, explique les mots du radiologue et montre ce qui a changé d’un examen à l’autre. Rien ne quitte ce PC.'),
+
+function ligne(x) {
+  const { d } = x;
+  return h('button.fait', { type: 'button', 'data-n': x.n, onclick: () => ouvrir(x.p.id), onpointerenter: () => lier(x.n, true), onpointerleave: () => lier(x.n, false) },
+    h('span.num.' + COUL[d.classe] + (d.classe === 'disparu' ? '.vide' : ''), RE.place(d.lieu) && d.classe !== 'absent' ? x.n : '·'),
+    h('span', `${d.nom}${d.ou ? ' ' + d.ou : ''} `, d.verbe && h('b.' + COUL[d.classe], d.verbe), d.chiffres.length ? h('span.ch', d.chiffres.join(', ')) : null));
+}
+const petitTitre = t => h('h3.pt3', t);
+
+function vueFrise() {
+  const R = suivi.tries;
+  if (!R.length) return h('.vide', svg('<svg viewBox="0 0 512 440"><g transform="translate(0,-60)"><rect x="92" y="128" width="236" height="292" rx="20" fill="var(--feuille)" stroke="var(--trait)" stroke-width="3" transform="rotate(-9 210 274)"/><rect x="172" y="100" width="248" height="306" rx="20" fill="var(--feuille)" stroke="var(--trait)" stroke-width="3" transform="rotate(5 296 253)"/><circle class="c0" style="stroke-width:7;stroke-dasharray:22 17" cx="286" cy="262" r="98"/><circle class="c1" style="stroke-width:9" cx="286" cy="262" r="55"/></g></svg>'),
+    h('h1', 'Comprendre un compte rendu, puis voir ce qui change'), h('p', 'Ajoutez un premier compte rendu : Calque raconte ce que dit le radiologue et le montre sur le corps. Avec le suivant, il montre ce qui a changé. Rien ne quitte ce PC.'),
     h('.rang', bouton('Ajouter un compte rendu', () => aller('ajout'), 'p'), bouton('Voir un exemple', ouvrirDemo)));
-  const der = R[R.length - 1], out = [h('.tete', h('h1', R.length > 1 ? `Du ${M.dateFr(R[0].date)} au ${M.dateFr(der.date)}` : examenDate(der)),
-    h('p', phraseResume() || 'Aucune anomalie à suivre n’a été repérée automatiquement. Lisez le compte rendu pour vérifier.', R.length === 1 ? ' Ajoutez un deuxième compte rendu pour voir ce qui change.' : ''),
-    h('.dates', R.map(r => h('button', { type: 'button', onclick: () => aller('rapport', r.id) }, M.dateFr(r.date, 1), ' · ', M.examenDe(r.examen).nom))),
-    h('p.note', { style: 'font-size:14.5px;margin-top:16px' }, 'Calque lit les textes, pas les images, et ne donne pas de diagnostic. « Plus petit » ou « plus grand » compare les mesures écrites. Le sens pour la santé se discute avec le médecin.'))];
-  if (suivi.questions.length) out.push(h('section.groupe', h('h2', 'À confirmer', h('small', 'Calque n’est pas sûr')), suivi.questions.map(q => {
-    const rep = v => { d.decisions[`${q.a.id}|${q.b.id}`] = v; garder(); recalculer(); peindre(); };
-    const bloc = (r, f) => h('div', h('.d', examenDate(rap(r))), h('blockquote', '« ', extrait(r, f.phrase), ' »'));
-    return h('article.question.feuille', h('h3', q.disparu ? 'Ce passage veut-il dire que c’est parti ?' : 'Est-ce la même chose ?'), h('.deux', bloc(q.repA, q.a), bloc(q.repB, q.b)),
-      h('.rang', bouton(q.disparu ? 'Oui, ce n’est plus là' : 'Oui, c’est la même', () => rep(true), 'p'), bouton('Non', () => rep(false)), h('span.doux.pt', 'En cas de doute, laissez la question ouverte.')));
-  })));
-  for (const [k, t, s] of GROUPES) { const l = suivi.pistes.filter(p => p.etat === k); if (l.length) out.push(h('section.groupe', h('h2', t, h('small', s || '')), l.map(carte))); }
-  const decs = Object.keys(d.decisions).length; if (decs) out.push(h('p', { style: 'margin-top:26px' }, bouton(`Revoir mes ${pluriel(decs, 'réponse')} « à confirmer »`, () => { const av = d.decisions; d.decisions = {}; garder(); recalculer(); peindre(); annoncer('Les questions sont de nouveau ouvertes.', 'Annuler', () => { d.decisions = av; garder(); recalculer(); peindre(); }); }, 'nu')));
+  const r = rap(arg) || R.at(-1); arg = r.id; const { L, i, prec, s } = etatExamen(r.id), choisi = L.find(x => x.p.id === ouvert);
+  return [frise(R, r), h('.scene-corps', h('.cote-corps', corps(L)), h('.cote-recit', choisi ? detail(choisi, r, i, s) : recit(r, L, i, prec)))];
+}
+
+function recit(r, L, i, prec) {
+  const concl = M.conclusionDe(r.texte), pourquoi = M.indicationDe(r.texte), a = doc().ia[cleHist(r)], out = [];
+  out.push(h('p.sur', M.examenDe(r.examen).long), h('h1', M.dateFr(r.date)));
+  // 1. L'histoire
+  if (a?.simple) out.push(h('p.histoire', a.simple), h('p.par', 'Raconté par l’IA à partir de la conclusion du radiologue. Elle peut se tromper.'));
+  else {
+    if (pourquoi) out.push(petitTitre('Pourquoi cet examen'), h('p.histoire', maj(pourquoi)));
+    if (concl) out.push(petitTitre('Ce que conclut le radiologue'), h('blockquote.histoire', concl), motsSous(concl));
+    if (E.ia?.installee && !a && concl) out.push(h('p.par', D.reglages.auto ? 'L’IA prépare une version en mots simples…' : bouton('Raconter en mots simples', () => lancerIA(true), 'nu colle')));
+    else if (a?.refus) out.push(h('p.par', 'L’IA n’a pas su le raconter de façon fiable : voici le texte d’origine.'));
+    else if (!E.ia?.installee && concl) out.push(h('p.par', bouton('Installer l’IA pour l’avoir en mots simples', () => aller('reglages'), 'nu colle')));
+  }
+  // 2. Les faits
+  const vus = L.filter(x => !['stable', 'absent'].includes(x.d.classe)), st = L.filter(x => x.d.classe === 'stable'), ab = L.filter(x => x.d.classe === 'absent');
+  out.push(petitTitre(i ? 'Ce qui a changé' : 'Ce que le radiologue a vu'), h('p.bref', RE.enBref(L, !i, prec && 'le ' + M.dateFr(prec.date))));
+  if (vus.length + st.length) out.push(h('.faits', [...vus, ...st].map(ligne)));
+  if (ab.length) out.push(h('details.absents', h('summary', ab.length > 1 ? `${ab.length} éléments d’avant ne sont pas cités` : 'Un élément d’avant n’est pas cité'), h('p.note', 'Le radiologue n’en parle pas cette fois. Cela ne veut pas dire que c’est parti : cela peut être hors de la zone examinée, ou jugé sans importance.'), h('.faits', ab.map(ligne))));
+  const sc = M.scores(r.texte); if (sc.length) out.push(h('p.note', { style: 'margin-top:16px' }, sc.map(x => `${x.nom} : ${x.val}`).join(' · '), '. ', explScore(sc[0].nom)));
+  out.push(h('.rang.sans-impr', { style: 'margin-top:24px' }, bouton('Lire le texte du radiologue', () => aller('rapport', r.id)), !demo && bouton('Corriger', () => aller('ajout', r.id), 'nu'), !demo && bouton('Supprimer', () => supprimer(r), 'nu x')));
   return out;
 }
+const maj = s => s.charAt(0).toUpperCase() + s.slice(1);
+const explScore = n => GLOSSAIRE.find(g => g.t === n)?.s || '';
+const motsSous = t => { const m = RE.motsDe(t); return m.length ? h('details', h('summary', 'Que veulent dire ces mots ?'), h('dl', m.map(g => h('div', h('dt', g.t), h('dd', g.s), h('dd.m', g.d))))) : null; };
 
-/* ---------- Comptes rendus ---------- */
-function vueRapports() {
-  const l = [...suivi.tries].reverse();
-  return [h('.tete.rang', h('h1', 'Comptes rendus')), l.length ? l.map(r => { const n = M.analyser(r).filter(f => !f.nie).length; return h('button.ligne.feuille', { type: 'button', onclick: () => aller('rapport', r.id) }, h('.g', h('h3', M.examenDe(r.examen).long), h('p.doux', M.dateFr(r.date))), h('span.doux', n ? pluriel(n, 'élément repéré', 'éléments repérés') : 'rien de repéré')); }) : h('p.doux', 'Aucun compte rendu pour le moment.')];
+/* Un élément de près */
+function courbe(p) {
+  const pts = [...p.points]; const f0 = pts[0].f; if (f0 && pts.length === 1 && (f0.mmAvant || f0.suvAvant)) pts.unshift({ date: null, f: { mm: f0.mmAvant, suv: f0.suvAvant } });
+  const k = pts.filter(x => x.f?.mm).length >= pts.filter(x => x.f?.suv).length ? 'mm' : 'suv', v = pts.map(x => x.disparu || x.f?.dit === 'disparu' ? 0 : x.f?.[k] ?? null), n = pts.length;
+  if (n < 2 || v.filter(z => z !== null).length < 2) return null;
+  const max = Math.max(...v), W = 460, x = i => 46 + i * (W - 92) / (n - 1), y = z => 112 - z / max * 76, bons = v.map((z, i) => [z, i]).filter(q => q[0] !== null);
+  return svg(`<svg viewBox="0 0 ${W} 156" class="courbe" role="img" aria-label="${k === 'mm' ? 'Taille' : 'Activité'} au fil des examens"><line class="sol" x1="20" x2="${W - 20}" y1="112" y2="112"/><polyline points="${bons.map(([z, i]) => x(i) + ',' + y(z)).join(' ')}"/>${bons.map(([z, i]) => `<circle class="${z === 0 ? 'zero' : ''}" cx="${x(i)}" cy="${y(z)}" r="6"/><text class="v" x="${x(i)}" y="${y(z) - 14}" text-anchor="middle">${z === 0 ? 'ne se voit plus' : k === 'mm' ? M.fmt(z) + ' mm' : M.fmtS(z)}</text>`).join('')}${pts.map((q, i) => `<text x="${x(i)}" y="138" text-anchor="middle">${q.date ? M.dateFr(q.date, 1) : 'avant'}</text>`).join('')}</svg>`);
 }
+function detail(x, r, i, s) {
+  const { p, d } = x, der = p.points.at(-1), src = extrait(der.rep, phraseDe(der)), a = doc().ia[cle(src)], dd = doc();
+  const out = [bouton('← Retour à l’examen', () => ouvrir(p.id), 'nu colle'), h('h2', { style: 'margin-top:8px' }, d.nom, d.ou ? ' ' + d.ou : ''),
+    h('p.vals', d.verbe && h('b.' + COUL[d.classe], maj(d.verbe.replace(/^(?:est|sont) /, ''))), d.chiffres.length ? [d.verbe && h('span.sep', '·'), d.chiffres.join(', ')] : null), courbe(p)];
+  if (a?.simple) out.push(petitTitre('En mots simples'), h('p.histoire', a.simple), h('p.par', 'Écrit par l’IA. Elle peut se tromper : le texte du radiologue fait foi.'));
+  else { const sm = simpleSansIA(rap(der.rep), phraseDe(der)); if (sm.length) out.push(petitTitre('En mots simples'), sm.map(t => h('p.histoire', t))); if (E.ia?.installee && !a && D.reglages.auto) out.push(h('p.par', 'L’explication de l’IA arrive.')); }
+  if (d.activite || d.chiffres.some(c => /activité/.test(c))) out.push(h('p.note', '« Activité » : ', explScore('SUV')));
+  for (const n of p.notes || []) out.push(h('p.note', n));
+  out.push(petitTitre('Ce qu’écrit le radiologue'));
+  const pts = [...p.points]; pts.forEach((q, k) => { const av = pts[k - 1];
+    out.push(h('.cite', h('.d', M.dateFr(q.date), ' · ', M.examenDe(q.examen).nom), h('blockquote', '« ', extrait(q.rep, phraseDe(q)), ' »'),
+      av?.f && bouton('Ce n’est pas la même chose', () => decider(av.f.id, q.f ? q.f.id : q.negId, false, 'Séparé.'), 'nu colle petitb'))); });
+  out.push(motsSous(src));
+  // Relier à la main
+  const f0 = p.points[0].f, iR = suivi.tries.findIndex(q => q.id === p.points[0].rep);
+  if (f0 && iR > 0) { const avant = M.suivre(suivi.tries.slice(0, iR), dd.decisions).pistes.filter(q => q.points.at(-1).f && q.points.at(-1).f.dit !== 'disparu').map(q => ({ q, d: RE.dire(q, false) }));
+    if (avant.length) out.push(h('details', h('summary', 'Relier à un élément d’avant'), h('p.note', 'Calque ne l’a relié à rien, faute de certitude. Si vous savez que c’est la même chose, choisissez :'), h('.rang', { style: 'margin-top:10px' }, avant.map(({ q, d }) => bouton(`${d.nom} ${d.ou}`, () => decider(q.points.at(-1).f.id, f0.id, true, 'Relié.')))))); }
+  return out;
+}
+function decider(a, b, v, msg) {
+  const d = doc(), av = { ...d.decisions }, id = a; d.decisions[`${a}|${b}`] = v; garder(); recalculer();
+  ouvert = v ? suivi.pistes.find(p => p.points.some(q => q.f?.id === b))?.id || null : null; peindre();
+  annoncer(msg, 'Annuler', () => { d.decisions = av; ouvert = null; garder(); recalculer(); peindre(); });
+}
+
+/* ---------- Le texte du radiologue ---------- */
 function supprimer(r) {
   const d = doc(), i = d.rapports.indexOf(r), av = d.decisions; d.rapports.splice(i, 1);
-  d.decisions = Object.fromEntries(Object.entries(av).filter(([k]) => !k.includes(r.id + ':'))); garder(); recalculer(); aller('rapports');
+  d.decisions = Object.fromEntries(Object.entries(av).filter(([k]) => !k.includes(r.id + ':'))); garder(); recalculer(); aller('frise');
   annoncer('Compte rendu supprimé.', 'Annuler', () => { d.rapports.splice(i, 0, r); d.decisions = av; garder(); recalculer(); peindre(); });
 }
-function passages(r) {
-  const l = []; for (const f of M.analyser(r)) if (!f.nie) for (const p of [f.phrase]) if (!l.some(x => x.p[0] === p[0])) l.push({ p, f });
-  return l.sort((a, b) => a.p[0] - b.p[0]);
-}
-function choisir(p) { choix = p; peindre(); document.querySelector('mark.oui')?.scrollIntoView({ block: 'center' }); lancerIA(); }
 function vueRapport() {
-  const r = rap(arg); if (!r) { vue = 'rapports'; return vueRapports(); }
-  const ph = M.phrases(r.texte), t = h('.texte.feuille'); let i = 0; const forts = new Set(passages(r).map(x => x.p[0]));
+  const r = rap(arg); if (!r) { vue = 'frise'; return vueFrise(); }
+  const ph = M.phrases(r.texte), t = h('.texte.feuille'); let i = 0; const forts = new Set(M.analyser(r).filter(f => !f.nie).map(f => f.phrase[0]));
   for (const p of ph) {
-    if (p.debut < i) continue; t.append(r.texte.slice(i, p.debut)); const s = r.texte.slice(p.debut, p.fin);
-    const oui = choix && choix[0] === p.debut;
+    if (p.debut < i) continue; t.append(r.texte.slice(i, p.debut)); const s = r.texte.slice(p.debut, p.fin), oui = choix && choix[0] === p.debut;
     if (forts.has(p.debut) || oui || p.section !== 'technique' && s.length > 30) {
-      const m = h('mark' + (oui ? '.oui' : ''), { tabindex: 0, role: 'button', onclick: () => { if (!String(getSelection())) choisirSansSaut([p.debut, p.fin]); }, onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choisirSansSaut([p.debut, p.fin]); } } }, s);
-      if (!forts.has(p.debut) && !oui) m.style.background = 'none'; t.append(m);
+      const f = () => { if (!String(getSelection())) { choix = [p.debut, p.fin]; peindre(); lancerIA(); } };
+      const m = h('mark' + (oui ? '.oui' : ''), { tabindex: 0, role: 'button', onclick: f, onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); f(); } } }, s);
+      if (!forts.has(p.debut) && !oui) m.classList.add('faible'); t.append(m);
     } else t.append(s);
     i = p.fin;
   }
   t.append(r.texte.slice(i));
-  return [h('.rang', h('div', h('h1', M.examenDe(r.examen).long), h('p.doux', M.dateFr(r.date))), !demo && h('.rang.pousse.sans-impr', bouton('Corriger', () => aller('ajout', r.id)), bouton('Supprimer', () => supprimer(r), 'x'))),
-    scoresDe(r), h('.lecture', t, h('aside.volet.feuille', { 'aria-live': 'polite' }, volet(r)))];
-}
-function choisirSansSaut(p) { choix = p; const m = document.querySelector('main').scrollTop; peindre(); document.querySelector('main').scrollTop = m; lancerIA(); }
-function scoresDe(r) {
-  const s = M.scores(r.texte); if (!s.length) return null;
-  return h('p', { style: 'margin-top:14px' }, s.map((x, i) => [i ? ' · ' : '', h('b', x.nom + ' : ' + x.val)]), h('span.doux.pt', ' (cliquez la phrase dans le texte pour l’explication)'));
+  return [bouton('← Retour à l’examen', () => aller('frise', r.id), 'nu colle'), h('h1', { style: 'margin-top:6px' }, `${M.examenDe(r.examen).nom} du ${M.dateFr(r.date)}`), h('.lecture', t, h('aside.volet.feuille', { 'aria-live': 'polite' }, volet(r)))];
 }
 // Explication sans IA : phrases écrites à l'avance
 function simpleSansIA(r, p) {
-  const fs = M.analyser(r).filter(f => f.phrase[0] === p[0]), out = [];
-  for (const f of fs) {
-    const n = M.typeDe(f.type).nom, lieu = f.site ? M.lieuDe(f) : null, g = GLOSSAIRE.find(x => x.t.toLowerCase() === { ganglion: 'adénopathie', lithiase: 'lithiase', stenose: 'sténose', lytique: 'lytique' }[f.type] || x.t.toLowerCase() === n.toLowerCase());
-    if (f.nie) { out.push(`Le radiologue écrit qu’il n’y en a pas : ${n.toLowerCase()}${lieu ? ` (${lieu})` : ''}.`); continue; }
-    out.push(`${n}${lieu ? ` · ${lieu}` : ''}${f.mm !== null ? ` · ${M.fmt(f.mm)} mm` : ''}.${f.type === 'foyer' ? ' Une zone qui retient plus de produit que les tissus voisins : elle « s’allume » sur l’image.' : g ? ' ' + g.s : ''}`);
-    if (f.mm !== null && f.mmAvant !== null) out.push(`Taille : ${M.fmt(f.mmAvant)} mm avant, ${M.fmt(f.mm)} mm maintenant.`);
-    if (f.suv !== null && f.suvAvant !== null) out.push(`Activité au TEP-scan : SUV ${M.fmtS(f.suvAvant)} avant, ${M.fmtS(f.suv)} maintenant.`);
-    const d = { stable: 'Le radiologue le décrit comme stable.', petit: 'Le radiologue décrit une diminution.', grand: 'Le radiologue décrit une augmentation.', nouveau: 'Le radiologue le décrit comme nouveau.', disparu: 'Le radiologue écrit que ce n’est plus visible.' }[f.dit]; if (d) out.push(d);
+  const out = [];
+  for (const f of M.analyser(r).filter(f => f.phrase[0] === p[0])) {
+    const n = M.typeDe(f.type).nom, g = GLOSSAIRE.find(x => x.t.toLowerCase() === ({ ganglion: 'adénopathie', lithiase: 'lithiase', stenose: 'sténose', lytique: 'lytique' }[f.type] || n.toLowerCase()));
+    if (f.nie) { out.push(`Le radiologue écrit qu’il n’y en a pas : ${n.toLowerCase()}${f.site ? ' ' + RE.ou(f) : ''}.`); continue; }
+    out.push(f.type === 'foyer' ? 'Une zone qui retient plus de produit que les tissus voisins : elle « s’allume » sur l’image.' : g ? `${n} : ${g.s.charAt(0).toLowerCase() + g.s.slice(1)}` : `${n}${f.site ? ' ' + RE.ou(f) : ''}.`);
   }
   return [...new Set(out)];
 }
 function volet(r) {
-  const concl = M.conclusionDe(r.texte), p = choix, src = p ? r.texte.slice(p[0], p[1]).replace(/\s+/g, ' ').trim() : concl;
-  if (!src) return [h('h3', 'Cliquez une phrase'), h('p.doux', 'L’explication apparaît ici.')];
-  const a = doc().ia[cle(src)], mots = [...new Map(M.termes(src).map(t => [t.g.t, t.g])).values()], sans = p ? simpleSansIA(r, p) : [];
-  const out = [h('h3', p ? 'Ce que dit ce passage' : 'La conclusion'), h('blockquote', '« ', src, ' »')];
+  const p = choix; if (!p) return [h('h3', 'Cliquez une phrase'), h('p.doux', 'L’explication apparaît ici. Les phrases surlignées parlent d’un élément suivi par Calque.')];
+  const src = r.texte.slice(p[0], p[1]).replace(/\s+/g, ' ').trim(), a = doc().ia[cle(src)], sans = simpleSansIA(r, p), out = [h('h3', 'Ce que dit ce passage'), h('blockquote', '« ', src, ' »')];
   if (a?.simple) out.push(h('p.simple', a.simple), h('p.par', 'Écrit par l’IA et relu par un contrôle automatique. Elle peut se tromper : le texte du radiologue fait foi.'));
   else if (sans.length) out.push(...sans.map(s => h('p.simple', s)));
-  if (!a) { if (E.ia?.installee) out.push(h('p.par', travail && travail.k === cle(src) ? 'L’IA écrit une explication…' : D.reglages.auto ? 'L’explication de l’IA arrive.' : bouton('Expliquer avec l’IA', () => lancerIA(true), 'nu', { style: 'margin-left:-9px' }))); else if (!sans.length && !mots.length) out.push(h('p.doux', 'Installez l’IA dans les réglages pour une explication en mots simples.')); }
-  else if (a.refus) out.push(h('p.par', 'L’IA n’a pas donné d’explication assez fiable pour ce passage. Les définitions ci-dessous sont sûres.'), bouton('Réessayer', () => { delete doc().ia[cle(src)]; peindre(); lancerIA(); }, 'nu', { style: 'margin-left:-9px' }));
-  if (mots.length) out.push(h('details', { open: !a?.simple }, h('summary', 'Les mots, avec le détail médical'), h('dl', mots.map(g => h('div', h('dt', g.t), h('dd', g.s), h('dd.m', g.d))))));
-  if (p && concl) out.push(h('p', { style: 'margin-top:15px' }, bouton('Revenir à la conclusion', () => choisirSansSaut(null), 'nu', { style: 'margin-left:-9px' })));
+  if (!a && E.ia?.installee) out.push(h('p.par', D.reglages.auto ? 'L’IA écrit une explication…' : bouton('Expliquer avec l’IA', () => lancerIA(true), 'nu colle')));
+  if (a?.refus) out.push(h('p.par', 'L’IA n’a pas donné d’explication assez fiable pour ce passage.'), bouton('Réessayer', () => { delete doc().ia[cle(src)]; peindre(); lancerIA(); }, 'nu colle'));
+  const m = motsSous(src); if (m) { if (!a?.simple) m.open = true; out.push(m); } else if (!a?.simple && !sans.length) out.push(h('p.doux', 'Pas de mot médical connu dans cette phrase.'));
   return out;
 }
 
@@ -211,23 +235,29 @@ let abandon = null;
 function vueAjout() {
   const z = h('div'), ex = arg && rap(arg);
   if (ex) formulaire(z, { texte: ex.texte, pages: [], ex }); else depot(z);
-  return [h('.tete', h('h1', ex ? 'Corriger le compte rendu' : 'Ajouter un compte rendu')), z];
+  return [h('h1', { style: 'margin-bottom:22px' }, ex ? 'Corriger le compte rendu' : 'Ajouter un compte rendu'), z];
 }
+const attente = (z, ctl) => { const t = h('h2', 'Lecture…'); z.replaceChildren(h('.depot', { role: 'status' }, h('.tourne'), t, h('p.doux', 'Tout se passe sur ce PC. Une page peut prendre une minute.'), h('.rang', bouton('Annuler', () => { ctl.abort(); depot(z); })))); return s => t.textContent = s; };
 function depot(z, msg) {
   const inp = h('input', { type: 'file', accept: '.pdf,image/*,.heic,.heif', multiple: true, style: 'display:none', onchange: () => inp.files.length && lire([...inp.files]) });
   const lire = async fs => {
-    const ctl = abandon = new AbortController(), t = h('h2', 'Lecture…'); z.replaceChildren(h('.depot', { role: 'status' }, t, h('p.doux', 'Sur ce PC, sans internet. Une photo peut prendre une minute.'), h('.rang', bouton('Annuler', () => { ctl.abort(); depot(z); }))));
+    const ctl = abandon = new AbortController();
     try {
-      const { lireFichier } = await import('./lecture.js'); const pages = [];
-      for (const f of fs) pages.push(...await lireFichier(f, s => t.textContent = s, ctl.signal));
+      let dire = attente(z, ctl); const { ouvrirFichier, lireImage } = await import('./lecture.js'), { placerCoins } = await import('./coins.js'), brut = [];
+      for (const f of fs) brut.push(...await ouvrirFichier(f, s => dire(s), ctl.signal));
+      // D'abord toutes les photos à redresser, puis la lecture : on n'attend qu'une fois
+      const ph = brut.filter(p => p.aRedresser);
+      for (const [k, p] of ph.entries()) { p.cadre = await placerCoins(z, p.aRedresser, { titre: ph.length > 1 ? `Cadrez la page ${k + 1} sur ${ph.length}` : 'Cadrez la feuille', signal: ctl.signal }); if (ctl.signal.aborted) return; }
+      dire = attente(z, ctl); await new Promise(r => setTimeout(r, 30)); const pages = [];
+      for (const [k, p] of brut.entries()) pages.push(p.aRedresser ? await lireImage(p.aRedresser, p.cadre, s => dire(brut.length > 1 ? `Page ${k + 1} sur ${brut.length} : ${s.toLowerCase()}` : s), ctl.signal) : p);
       if (ctl.signal.aborted) return; abandon = null;
       formulaire(z, { texte: pages.map(p => p.texte).join('\n\n'), pages });
     } catch (e) { if (!ctl.signal.aborted) depot(z, e.message || 'Ce fichier n’a pas pu être lu.'); }
   };
   const zone = h('.depot', { ondragover: e => { e.preventDefault(); zone.classList.add('sur'); }, ondragleave: () => zone.classList.remove('sur'), ondrop: e => { e.preventDefault(); zone.classList.remove('sur'); if (e.dataTransfer.files.length) lire([...e.dataTransfer.files]); } },
-    h('h2', 'Déposez le PDF ou les photos ici'), h('p.doux', 'Un seul compte rendu à la fois. S’il a plusieurs pages, prenez toutes les photos ensemble, dans l’ordre.'),
+    h('h2', 'Déposez le PDF ou les photos ici'), h('p.doux', 'Un seul compte rendu à la fois, avec toutes ses pages dans l’ordre. Le PDF donne le meilleur résultat, si vous l’avez.'),
     h('.rang', bouton('Choisir les fichiers', () => inp.click(), 'p'), bouton('Coller du texte', () => formulaire(z, { texte: '', pages: [] }))), inp);
-  z.replaceChildren(...[msg && h('p.err', { role: 'alert', style: 'margin-bottom:16px' }, msg), zone, h('p.note', 'Gardez vos fichiers d’origine : Calque n’enregistre que le texte.')].filter(Boolean));
+  z.replaceChildren(...[msg && h('p.err', { role: 'alert', style: 'margin-bottom:16px' }, msg), zone, h('p.note', 'Pour une photo : feuille à plat, bien éclairée, les quatre coins visibles. Gardez vos fichiers d’origine : Calque n’enregistre que le texte.')].filter(Boolean));
 }
 addEventListener('dragover', e => e.preventDefault()); addEventListener('drop', e => e.preventDefault());
 
@@ -239,11 +269,16 @@ async function formulaire(z, { texte, pages, ex }) {
   const deviner = () => { if (!mainD) dt.value = M.devinerDate(ta.value, AUJ()) || ''; if (!mainT) ty.value = M.devinerExamen(ta.value); };
   if (ex) { dt.value = ex.date; ty.value = ex.examen; mainD = mainT = true; } else deviner();
   dt.oninput = () => mainD = true; ty.oninput = () => mainT = true; ta.oninput = deviner;
-  const relire = async (i, tour) => { const { lireImage } = await import('./lecture.js'); annoncer('Nouvelle lecture de la page…'); try { pages[i] = await lireImage(pages[i].image, tour); formulaire(z, { texte: pages.map(p => p.texte).join('\n\n'), pages }); annoncer('Page relue.'); } catch (e) { annoncer(e.message); } };
+  const relire = async i => {
+    const ctl = abandon = new AbortController(), { lireImage } = await import('./lecture.js'), { placerCoins } = await import('./coins.js'), garde = ta.value;
+    const cadre = await placerCoins(z, pages[i].image, { titre: `Recadrez la page ${i + 1}`, deja: pages[i].cadre, signal: ctl.signal }); if (ctl.signal.aborted || !cadre) return;
+    try { pages[i] = await lireImage(pages[i].image, cadre, attente(z, ctl), ctl.signal); abandon = null; formulaire(z, { texte: pages.map(p => p.texte).join('\n\n'), pages }); }
+    catch (e) { if (!ctl.signal.aborted) { annoncer(e.message); formulaire(z, { texte: garde, pages }); } }
+  };
   let chiffres = null;
   if (ocr) {
     const { aRelire } = await import('./lecture.js'), l = aRelire(pages), flou = pages.some(p => p.ocr && p.conf < 72);
-    chiffres = h('section.chiffres.feuille', h('h2', 'Vérifiez les chiffres'), h('p.doux', { style: 'margin-top:6px' }, 'En haut de chaque case, ce qui est sur la page. En dessous, ce que Calque a lu. Un chiffre mal lu fausse toute la suite.', flou ? ' La photo est peu nette : reprenez-la bien à plat et en pleine lumière si vous voyez beaucoup d’erreurs.' : ''),
+    chiffres = h('section.chiffres.feuille', h('h2', 'Vérifiez les chiffres'), h('p.doux', { style: 'margin-top:6px' }, 'En haut, l’image de la page. En dessous, ce que Calque a lu. Corrigez ce qui est différent.', flou ? ' Calque a eu du mal à lire cette photo. Recadrez-la, ou reprenez-la à plat et en pleine lumière.' : ''),
       h('.gr', l.map(m => { let val = m.t; return h('.chiffre' + (m.doute ? '.dou' : ''), h('img', { src: m.img, alt: 'Extrait de la page' }), h('input', { value: m.t, spellcheck: 'false', autocomplete: 'off', 'aria-label': 'Valeur lue', onchange: e => {
         const n = e.target.value.trim(); if (!n || n === val) return; const ctx = m.avant + val; let p = ta.value.indexOf(ctx); if (p >= 0) p += m.avant.length; else p = ta.value.indexOf(val);
         if (p < 0) return annoncer('Corrigez aussi ce chiffre dans le texte.'); ta.value = ta.value.slice(0, p) + n + ta.value.slice(p + val.length); val = n; deviner(); } })); })),
@@ -256,21 +291,21 @@ async function formulaire(z, { texte, pages, ex }) {
     if (jumeau && !await confirmer('Déjà ajouté ?', `Vous avez déjà un compte rendu de ce type à cette date (${examenDate(jumeau)}).`, 'Ajouter quand même')) return;
     if (ex) { if (ex.texte !== ta.value) d.decisions = Object.fromEntries(Object.entries(d.decisions).filter(([k]) => !k.includes(ex.id + ':'))); Object.assign(ex, { texte: ta.value, date: dt.value, examen: ty.value }); }
     else d.rapports.push({ id: 'r' + Date.now().toString(36), texte: ta.value, date: dt.value, examen: ty.value, source: pages.length ? ocr ? 'photo' : 'pdf' : 'texte', ajoute: AUJ() });
-    await garder(); recalculer(); aller(ex ? 'rapport' : 'evolution', ex ? ex.id : null); annoncer(ex ? 'Correction enregistrée.' : 'Compte rendu ajouté.'); lancerIA();
+    await garder(); recalculer(); const nv = ex || d.rapports.at(-1); aller('frise', nv.id); annoncer(ex ? 'Correction enregistrée.' : 'Compte rendu ajouté.');
   };
-  z.replaceChildren(...[chiffres, h('.verif', { style: pages.length ? '' : 'grid-template-columns:minmax(0,1fr)' }, pages.length ? h('.pages.feuille', pages.map((p, i) => h('figure', h('img', { src: p.apercu, alt: `Page ${i + 1}` }), p.image && bouton('Tourner', () => relire(i, (p.tour + 1) % 4))))) : null, h('div', ta)),
-    h('.pied.feuille', h('label.ch', 'Date de l’examen', dt), h('label.ch', 'Type d’examen', ty), h('.rang', err, bouton('Annuler', () => ex ? aller('rapport', ex.id) : aller('evolution')), bouton('Enregistrer', ok, 'p')))].filter(Boolean));
+  z.replaceChildren(...[chiffres, h('.verif', { style: pages.length ? '' : 'grid-template-columns:minmax(0,1fr)' }, pages.length ? h('.pages.feuille', pages.map((p, i) => h('figure', h('img', { src: p.apercu, alt: `Page ${i + 1}` }), p.image && bouton('Recadrer', () => relire(i))))) : null, h('div', ta)),
+    h('.pied.feuille', h('label.ch', 'Date de l’examen', dt), h('label.ch', 'Type d’examen', ty), h('.rang', err, bouton('Annuler', () => aller('frise', ex ? ex.id : null)), bouton('Enregistrer', ok, 'p')))].filter(Boolean));
 }
 
 /* ---------- Questions ---------- */
 function modeles() {
-  const q = [], n = p => `${p.nom.type.toLowerCase()} (${p.nom.lieu})`;
+  const q = [];
   for (const p of suivi.pistes) {
-    const c = p.comp || {}, v = c.mm ? ` passe de ${M.fmt(c.mm.avant)} à ${M.fmt(c.mm.apres)} mm` : c.suv ? ` : le SUV passe de ${M.fmtS(c.suv.avant)} à ${M.fmtS(c.suv.apres)}` : '';
-    if (p.etat === 'grand') q.push(`${p.nom.type} (${p.nom.lieu})${v || ' est décrit comme augmenté'}. Qu’est-ce que cela change pour la suite ?`);
-    if (p.etat === 'nouveau') q.push(`Le compte rendu décrit un nouvel élément : ${n(p)}. Qu’est-ce que cela peut être, et faut-il un contrôle ?`);
-    if (p.etat === 'mixte') q.push(`${p.nom.type} (${p.nom.lieu}) : une mesure monte et l’autre baisse. Comment faut-il le lire ?`);
-    if (p.etat === 'absent') q.push(`Le dernier compte rendu ne parle plus de : ${n(p)}. Est-ce encore là ?`);
+    const d = RE.dire(p, suivi.tries.length === 1), n = `${d.nom} ${d.ou}`.trim(), v = d.verbe + (d.chiffres.length ? ` (${d.chiffres.join(', ')})` : '');
+    if (p.etat === 'grand') q.push(`${n} ${v}. Qu’est-ce que cela change pour la suite ?`);
+    if (p.etat === 'nouveau') q.push(`${n} ${v}. Qu’est-ce que cela peut être, et faut-il un contrôle ?`);
+    if (p.etat === 'mixte') q.push(`${n} ${v}. Comment faut-il le comprendre ?`);
+    if (p.etat === 'absent') q.push(`Le dernier compte rendu ne parle plus de ceci : ${n.charAt(0).toLowerCase() + n.slice(1)}. Est-ce encore là ?`);
   }
   const s = suivi.tries.length ? M.scores(suivi.tries.at(-1).texte) : []; for (const x of s) q.push(`Que veut dire « ${x.nom} ${x.val} » dans ma situation ?`);
   if (suivi.tries.length) q.push('Quand est prévu le prochain examen, et que va-t-on y regarder ?');
@@ -290,7 +325,7 @@ function vueQuestions() {
 }
 async function questionsIA() {
   iaQ = true; peindre();
-  const src = suivi.pistes.slice(0, 9).map(p => `- ${p.nom.type}, ${p.nom.lieu} : ${M.ETATS[p.etat].toLowerCase()}${M.phraseEvolution(p) ? ', ' + M.phraseEvolution(p) : ''}`).join('\n') + '\n' + M.conclusionDe(suivi.tries.at(-1).texte);
+  const src = suivi.pistes.slice(0, 9).map(p => `- ${(d => [d.nom, d.ou, d.verbe, d.chiffres.join(', ')].filter(Boolean).join(' '))(RE.dire(p, suivi.tries.length === 1))}`).join('\n') + '\n' + M.conclusionDe(suivi.tries.at(-1).texte);
   try { const r = await demander(d => api('ia', d).then(x => x.texte), demandeQuestions(src), src); iaQ = false; if (r.ok) { ajouterQ(r.questions); annoncer('Idées ajoutées. Gardez celles qui vous parlent.'); } else annoncer('L’IA n’a pas trouvé de question assez sûre.'); }
   catch (e) { annoncer(e.message); }
   iaQ = false; if (vue === 'questions') peindre();
@@ -300,9 +335,13 @@ async function questionsIA() {
 let travail = null, serre = false, arretIA = null, fileIA = [], faitIA = 0, erreurIA = '', tourne = false;
 function taches() {
   const d = doc(), l = [], aj = (src, dem, k = cle(src)) => { if (src && !d.ia[k] && !l.some(x => x.k === k)) l.push({ k, src, dem }); };
-  if (vue === 'rapport' && rap(arg) && choix) { const r = rap(arg), s = r.texte.slice(...choix).replace(/\s+/g, ' ').trim(); aj(s, () => demandePassage(s)); }
-  for (const r of [...suivi.tries].reverse()) { const c = M.conclusionDe(r.texte); aj(c, () => demandeConclusion(c.slice(0, 1800))); }
-  for (const r of [...suivi.tries].reverse()) for (const { p } of passages(r)) { const s = r.texte.slice(...p).replace(/\s+/g, ' ').trim(); aj(s, () => demandePassage(s)); }
+  const passage = (r, p) => { const s = r.texte.slice(...p).replace(/\s+/g, ' ').trim(); aj(s, () => demandePassage(s)); };
+  const hist = r => { const c = M.conclusionDe(r.texte).slice(0, 1800), i = M.indicationDe(r.texte).slice(0, 500); if (c) aj(i + ' ' + c, () => demandeHistoire(i, c), cleHist(r)); };
+  const la = rap(arg), ordre = [...(la ? [la] : []), ...[...suivi.tries].reverse().filter(r => r !== la)];
+  if (vue === 'rapport' && la && choix) passage(la, choix);
+  if (vue === 'frise' && la) { hist(la); const p = ouvert && suivi.pistes.find(q => q.id === ouvert), der = p && p.points.at(-1); if (der) passage(rap(der.rep), phraseDe(der)); }
+  ordre.forEach(hist);
+  for (const r of ordre) for (const f of M.analyser(r)) if (!f.nie) passage(r, f.phrase);
   return l;
 }
 async function lancerIA(force) {
@@ -314,7 +353,7 @@ async function lancerIA(force) {
       const t = travail, r = await demander(q => api('ia', q, 'POST', ctl.signal).then(x => x.texte), t.dem(), t.src);
       if (ctl.signal.aborted) break;
       d.ia[t.k] = r.ok ? { simple: r.simple } : { refus: true }; faitIA++; garder();
-      if (vue === 'rapport') { const v = document.querySelector('.volet'), x = rap(arg); if (v && x) { const s = v.scrollTop; v.replaceChildren(...volet(x).flat(3).filter(Boolean)); v.scrollTop = s; } } else if (vue === 'evolution' && !document.querySelector('dialog')) peindre();
+      if (vue === 'rapport') { const v = document.querySelector('.volet'), x = rap(arg); if (v && x) { const s = v.scrollTop; v.replaceChildren(...volet(x).flat(3).filter(Boolean)); v.scrollTop = s; } } else if (vue === 'frise' && !document.querySelector('dialog')) peindre();
       if (force && !D.reglages.auto) break;
     }
   } catch (e) { if (!ctl.signal.aborted) erreurIA = e.message; }
@@ -323,12 +362,12 @@ async function lancerIA(force) {
 function arreterIA() { arretIA?.abort(); arretIA = null; tourne = false; travail = null; }
 function peindreEtatIA() {
   const z = document.getElementById('etatia'); if (!z) return; const i = E.ia || {};
-  const c = i.etape ? [h('p.pt', i.etape === 'verifie' ? 'Vérification du fichier…' : `Téléchargement de l’IA : ${taille(i.recu)} sur ${taille(i.taille)}`), h('.barre', h('i', { style: `width:${i.recu / i.taille * 100}%` }))]
-    : !i.installee ? [h('p.pt.doux', 'L’IA n’est pas installée.'), bouton('Installer l’IA', () => aller('reglages'))]
-    : erreurIA ? [h('p.pt.err', erreurIA), bouton('Réessayer', () => lancerIA(true))]
-    : travail ? [serre && h('p.pt', { style: 'color:var(--grand)' }, 'Peu de mémoire libre : l’IA sera très lente. Fermez votre navigateur et les autres programmes.'), h('p.pt', `L’IA explique : ${faitIA + 1} sur ${faitIA + fileIA.length}`), h('.barre', h('i', { style: `width:${faitIA / (faitIA + fileIA.length) * 100}%` })), bouton('Mettre en pause', () => { arreterIA(); D.reglages.auto = false; garder(); peindre(); }, 'nu')]
-    : !D.reglages.auto && taches().length ? [h('p.pt.doux', 'IA en pause.'), bouton('Reprendre', () => { D.reglages.auto = true; garder(); peindre(); lancerIA(); }, 'nu')] : [];
-  z.replaceChildren(...c.flat(2).filter(Boolean)); z.style.cssText = 'display:grid;gap:8px';
+  const c = i.etape ? [h('span', i.etape === 'verifie' ? 'Vérification…' : `IA : ${Math.round(i.recu / i.taille * 100)} %`), h('.barre', h('i', { style: `width:${i.recu / i.taille * 100}%` }))]
+    : !i.installee ? [bouton('Installer l’IA', () => aller('reglages'), 'nu')]
+    : erreurIA ? [h('span.err', { title: erreurIA }, 'IA arrêtée'), bouton('Réessayer', () => lancerIA(true), 'nu')]
+    : travail ? [serre && h('span.serre', 'Peu de mémoire : fermez vos autres programmes'), h('span', `L’IA écrit ${faitIA + 1}/${faitIA + fileIA.length}`), bouton('Pause', () => { arreterIA(); D.reglages.auto = false; garder(); peindre(); }, 'nu')]
+    : !D.reglages.auto && taches().length ? [bouton('Reprendre l’IA', () => { D.reglages.auto = true; garder(); peindre(); lancerIA(); }, 'nu')] : [];
+  z.replaceChildren(...c.flat(2).filter(Boolean));
 }
 async function suivreIA() {
   for (;;) {
@@ -361,5 +400,5 @@ function vueReglages() {
     h('section.regl.feuille', h('h2', 'À propos'), h('p', `Calque, version ${E.version}. Calque aide à lire les comptes rendus. Ce n’est pas un dispositif médical et il ne remplace pas un médecin.`), bouton('Rechercher une mise à jour', verifier), maj)];
 }
 
-const VUES = { evolution: vueEvolution, rapports: vueRapports, rapport: vueRapport, ajout: vueAjout, questions: vueQuestions, reglages: vueReglages };
+const VUES = { frise: vueFrise, rapport: vueRapport, ajout: vueAjout, questions: vueQuestions, reglages: vueReglages };
 demarrer();

@@ -1,6 +1,7 @@
 // Du fichier au texte : PDF avec texte, PDF scanné, ou photo.
 import * as pdfjs from './pdf/pdf.mjs';
 import { api } from './outils.js';
+import { redresser } from './redressement.js';
 pdfjs.GlobalWorkerOptions.workerSrc = './pdf/pdf.worker.mjs';
 
 const toile = (l, h) => { const c = document.createElement('canvas'); c.width = Math.round(l); c.height = Math.round(h); return c; };
@@ -37,20 +38,41 @@ function lignesTsv(tsv) {
   return lignes;
 }
 
-export async function lireImage(image, tour, signal) {
-  const c = nettoyer(image, tour);
+async function reconnaitre(c, psm, signal) {
   const blob = await new Promise(r => c.toBlob(r, 'image/png'));
-  const { tsv } = await api('photo', blob, 'POST', signal);
-  const L = lignesTsv(tsv); let texte = '', bloc = null; const mots = [];
-  let prec = null;
-  for (const l of L) {
+  const { tsv } = await api('photo?psm=' + psm, blob, 'POST', signal), L = lignesTsv(tsv), m = L.flatMap(l => l.mots);
+  // Note : ce qui ressemble à de vrais mots, lus avec assurance
+  const bons = m.filter(x => x.conf > 65 && /^[\p{L}\d.,:;()'’/%-]{2,}$/u.test(x.t)).reduce((s, x) => s + x.t.length * x.conf / 100, 0);
+  return { L, conf: m.length ? m.reduce((s, x) => s + x.conf, 0) / m.length : 0, bons };
+}
+const enToile = d => { const c = toile(d.width, d.height); c.getContext('2d').putImageData(d, 0, 0); return c; };
+function pivoter(src, tour, large) {
+  const q = tour % 2, k = Math.min(1.6, large / (q ? src.height : src.width)), c = toile((q ? src.height : src.width) * k, (q ? src.width : src.height) * k), x = c.getContext('2d');
+  x.imageSmoothingQuality = 'high'; x.translate(c.width / 2, c.height / 2); x.rotate(tour * Math.PI / 2); x.scale(k, k); x.drawImage(src, -src.width / 2, -src.height / 2); return c;
+}
+
+// cadre : { coins, plis, tour } posé par l'utilisateur, ou rien pour une page déjà à plat
+export async function lireImage(image, cadre, dire = () => {}, signal) {
+  let tour = cadre?.tour || 0;
+  const plat = cadre?.coins ? enToile(redresser(image, cadre.coins, cadre.plis)) : null;
+  const page = t => plat ? pivoter(plat, t, 2480) : nettoyer(image, t);
+  dire('Lecture du texte…');
+  let c = page(tour), r = await reconnaitre(c, 4, signal);
+  if (r.conf < 50) { // peut-être à l'envers ou couchée
+    for (const t of [2, 1, 3]) { dire('La page semble tournée, nouvel essai…'); const c2 = page((tour + t) % 4), r2 = await reconnaitre(c2, 4, signal); if (r2.bons > r.bons * 1.5) { c = c2; r = r2; if (r.conf > 70) { tour = (tour + t) % 4; break; } } }
+  }
+  if (r.conf < 84) { // mise en page difficile : une autre façon de découper la page
+    dire('Deuxième lecture, pour être plus sûr…'); const r2 = await reconnaitre(c, 6, signal); if (r2.bons > r.bons * 1.04) r = r2;
+  }
+  let texte = '', bloc = null, prec = null; const mots = [];
+  for (const l of r.L) {
+    if (l.mots.every(m => m.conf < 30)) continue; // taches et traits
     const suite = prec && !/[.:;!?]$/.test(prec.mots.at(-1).t) && /^[\p{Ll}\d(]/u.test(l.mots[0].t);
     if (bloc !== null && l.bloc !== bloc && !suite) texte += '\n'; bloc = l.bloc; prec = l;
     l.mots.forEach((m, i) => { if (i) texte += ' '; mots.push({ ...m, pos: texte.length, avant: texte.slice(-14) }); texte += m.t; });
     texte += '\n';
   }
-  const conf = mots.length ? mots.reduce((s, m) => s + m.conf, 0) / mots.length : 0;
-  return { texte: texte.trim(), mots, conf, apercu: c.toDataURL('image/jpeg', .8), toile: c, image, tour, ocr: true };
+  return { texte: texte.trim(), mots, conf: r.conf, apercu: c.toDataURL('image/jpeg', .82), toile: c, image, cadre: { ...(cadre || {}), tour }, ocr: true };
 }
 
 // Remet les morceaux de texte d'un PDF en lignes
@@ -71,26 +93,27 @@ function lignesPdf(items) {
   return out.normalize('NFC').replace(/ﬁ/g, 'fi').replace(/ﬂ/g, 'fl').trim();
 }
 
-export async function lireFichier(f, dire, signal) {
+// Ouvre un fichier. Rend des pages lues, ou des photos à redresser d'abord ({ aRedresser }).
+export async function ouvrirFichier(f, dire, signal) {
   const pages = [];
   if (/pdf$/i.test(f.type) || /\.pdf$/i.test(f.name)) {
     let doc;
     try { doc = await pdfjs.getDocument({ data: new Uint8Array(await f.arrayBuffer()), isEvalSupported: false, standardFontDataUrl: './pdf/standard_fonts/', wasmUrl: './pdf/wasm/' }).promise; }
     catch (e) { throw new Error(e.name === 'PasswordException' ? `« ${f.name} » est protégé par un mot de passe. Ouvrez-le, enregistrez-en une copie sans mot de passe, puis ajoutez-la.` : `« ${f.name} » n’a pas pu être ouvert.`); }
     for (let n = 1; n <= Math.min(doc.numPages, 30); n++) {
-      signal?.throwIfAborted(); dire(`Lecture de la page ${n} sur ${doc.numPages}…`);
+      signal?.throwIfAborted(); dire(`Page ${n} sur ${doc.numPages}…`);
       const p = await doc.getPage(n), t = lignesPdf((await p.getTextContent()).items);
-      const large = t.replace(/\s/g, '').length < 60, v = p.getViewport({ scale: large ? 3.4 : 1.7 }), c = toile(v.width, v.height);
+      const vide = t.replace(/\s/g, '').length < 60, v = p.getViewport({ scale: vide ? 3.4 : 1.7 }), c = toile(v.width, v.height);
       await p.render({ canvas: c, canvasContext: c.getContext('2d'), viewport: v }).promise;
-      if (large) { const r = await lireImage(c, 0, signal); if (r.texte.length > 20 || !t) { pages.push(r); continue; } }
+      if (vide) { const r = await lireImage(c, null, s => dire(`Page ${n} sur ${doc.numPages} : ${s}`), signal); if (r.texte.length > 20 || !t) { pages.push(r); continue; } }
       pages.push({ texte: t, apercu: c.toDataURL('image/jpeg', .82), mots: [], ocr: false });
     }
     doc.destroy?.(); return pages;
   }
-  dire(`Lecture de la photo « ${f.name} »…`);
   let img; try { img = await createImageBitmap(f, { imageOrientation: 'from-image' }); }
   catch { throw new Error(/hei[cf]$/i.test(f.name) ? 'Ce PC ne sait pas ouvrir les photos HEIC de l’iPhone. Sur l’iPhone : Réglages, Apps, Photos, « Transférer sur Mac ou PC », Automatique. Ou envoyez-vous la photo en JPEG.' : `« ${f.name} » n’est pas une image que Calque sait lire.`); }
-  return [await lireImage(img, 0, signal)];
+  const k = Math.min(1, 4200 / Math.max(img.width, img.height)), c = toile(img.width * k, img.height * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return [{ aRedresser: c, nom: f.name }];
 }
 
 // Les nombres qui comptent, avec leur image, pour les relire d'un coup d'œil
@@ -100,7 +123,7 @@ export function aRelire(pages) {
     if (!/\d/.test(m.t)) return;
     const av = p.mots.slice(Math.max(0, i - 3), i).map(q => q.t).join(' '), ap = p.mots.slice(i + 1, i + 4).map(q => q.t).join(' ');
     const compte = /(?:mm|cm)\b/i.test(m.t + ' ' + ap) || /SUV|deauville|rads|contre|\bà$/i.test(av) || /^\W*\d{1,2}[/.]\d{1,2}[/.]\d{2,4}/.test(m.t);
-    if (!compte && m.conf > 60) return;
+    if (!compte) return;
     const a = p.mots[i - 1], b = p.mots[i + 1], memeL = q => q && Math.abs(q.y - m.y) < m.h;
     const x0 = Math.max(0, (memeL(a) ? a.x : m.x) - 6), x1 = Math.min(p.toile.width, (memeL(b) ? b.x + b.l : m.x + m.l) + 6), y0 = Math.max(0, m.y - 9), hh = m.h + 18;
     const c = toile(x1 - x0, hh); c.getContext('2d').drawImage(p.toile, x0, y0, x1 - x0, hh, 0, 0, x1 - x0, hh);
