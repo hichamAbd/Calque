@@ -4,7 +4,7 @@ const http = require('http'), a = process.argv, port = +a[a.indexOf('--port') + 
 http.createServer((q, r) => { let b = ''; q.on('data', d => b += d).on('end', () => {
   if (q.url === '/health') return r.end('{"status":"ok"}');
   if (q.headers.authorization !== 'Bearer ' + process.env.LLAMA_API_KEY) { r.statusCode = 401; return r.end('{}'); }
-  const m = JSON.parse(b), t = m.messages[1].content; let c = { simple: 'Le radiologue décrit cette zone avec ses mots. Voici la même chose en plus simple.', detail: 'Le passage reprend les termes du compte rendu.' };
-  if (/questions/.test(t)) c = { questions: ['Comment comprendre ces résultats ?', 'Quel est le prochain examen prévu ?', 'Que regarde-t-on en priorité ?'] };
-  if (/L3/.test(t)) c = { simple: 'C’est un cancer grave de 99 mm.', detail: 'x' };
-  setTimeout(() => r.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(c) } }] })), 250); }); }).listen(port, '127.0.0.1');
+  const m = JSON.parse(b), t = m.messages.at(-1).content, n = (t.match(/\d+(?:,\d+)? mm/g) || []).join(' puis '); let c = 'Voici la même chose en plus simple. ' + n + '.';
+  if (/questions/.test(m.messages[0].content)) c = 'Comment comprendre ces résultats ?\nQue regarde-t-on en priorité ?';
+  else if (/L3/.test(t)) c = 'C’est un cancer grave de 99 mm.';
+  setTimeout(() => r.end(JSON.stringify({ choices: [{ message: { content: c } }] })), 250); }); }).listen(port, '127.0.0.1');

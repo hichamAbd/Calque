@@ -14,8 +14,8 @@ jobs:
         include:
           - { nom: medgemma2-q4, depot: unsloth/medgemma-2-E4B-it-GGUF, motif: 'UD-Q4_K_XL[.]gguf$' }
           - { nom: medgemma2-q2, depot: unsloth/medgemma-2-E4B-it-GGUF, motif: 'UD-Q2_K_XL[.]gguf$' }
-          - { nom: gemma4-e4b-q4, depot: unsloth/gemma-4-E4B-it-GGUF, motif: 'Q4_K_M[.]gguf$' }
-          - { nom: gemma4-e2b-q4, depot: unsloth/gemma-4-E2B-it-GGUF, motif: 'Q4_K_M[.]gguf$' }
+          - { nom: gemma4-e4b-q4, depot: unsloth/gemma-4-E4B-it-GGUF, motif: 'E4B-it-Q4_K_M[.]gguf$' }
+          - { nom: gemma4-e2b-q4, depot: unsloth/gemma-4-E2B-it-GGUF, motif: 'E2B-it-Q4_K_M[.]gguf$' }
     steps:
       - uses: actions/checkout@v4
       - name: Fichiers disponibles
@@ -37,8 +37,7 @@ jobs:
       - name: Essai
         run: |
           B=$(find l -name llama-server | head -1); chmod +x $B; export LD_LIBRARY_PATH=$(dirname $B)
-          $B --help | grep -iE -A2 -- '--(offline|webui|no-webui|no-ui|reasoning|cache-ram|no-mmproj|fit|api-key|parallel)' | head -60
-          /usr/bin/time -v $B -m m.gguf -c 4096 -np 1 -t 4 --jinja --host 127.0.0.1 --port 8099 > s.log 2>&1 &
+          /usr/bin/time -v $B -m m.gguf -c 4096 -np 1 -t 4 --jinja --reasoning off --no-ui --host 127.0.0.1 --port 8099 > s.log 2>&1 &
           for i in $(seq 90); do curl -sf localhost:8099/health && break; sleep 2; done
           node tests/essai-ia.mjs http://127.0.0.1:8099 ${{ matrix.nom }} || true
           P=$(pgrep -x llama-server | head -1); grep -E 'VmHWM|RssAnon|RssFile' /proc/$P/status; tail -5 s.log

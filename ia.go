@@ -28,11 +28,11 @@ type Modele struct {
 	Taille                                        int64
 }
 type Demande struct {
-	Sys    string          `json:"sys"`
-	Msg    string          `json:"msg"`
-	Schema json.RawMessage `json:"schema"`
-	Max    int             `json:"max"`
-	Temp   float64         `json:"temp"`
+	Sys  string      `json:"sys"`
+	Msg  string      `json:"msg"`
+	Ex   [][2]string `json:"ex"`
+	Max  int         `json:"max"`
+	Temp float64     `json:"temp"`
 }
 type IA struct {
 	mu       sync.Mutex
@@ -235,7 +235,7 @@ func (i *IA) demarrer(ctx context.Context) error {
 	l.Close()
 	cle := hasard()
 	c := exec.Command(filepath.Join(i.extras, "llama", "llama-server"+exe()),
-		"-m", i.f(), "-c", "3072", "-np", "1", "-b", "256", "-ub", "256", "--jinja", "--offline", "--cache-ram", "0",
+		"-m", i.f(), "-c", "3072", "-np", "1", "-b", "256", "-ub", "256", "--jinja", "--offline", "--reasoning", "off", "--no-ui", "--cache-ram", "0",
 		"--host", "127.0.0.1", "--port", fmt.Sprint(port))
 	c.Env = append(os.Environ(), "LLAMA_API_KEY="+cle)
 	discret(c)
@@ -293,11 +293,15 @@ func (i *IA) Demander(ctx context.Context, d Demande) (string, error) {
 	if err := i.demarrer(ctx); err != nil {
 		return "", err
 	}
+	msg := []map[string]string{{"role": "system", "content": d.Sys}}
+	for _, e := range d.Ex {
+		msg = append(msg, map[string]string{"role": "user", "content": e[0]}, map[string]string{"role": "assistant", "content": e[1]})
+	}
+	msg = append(msg, map[string]string{"role": "user", "content": d.Msg})
 	b, _ := json.Marshal(map[string]any{
-		"messages":    []map[string]string{{"role": "system", "content": d.Sys}, {"role": "user", "content": d.Msg}},
+		"messages":    msg,
 		"temperature": d.Temp, "max_tokens": min(max(d.Max, 50), 800),
 		"chat_template_kwargs": map[string]bool{"enable_thinking": false},
-		"response_format":      map[string]any{"type": "json_schema", "json_schema": map[string]any{"name": "r", "strict": true, "schema": d.Schema}},
 	})
 	ctx, fin := context.WithTimeout(ctx, 12*time.Minute)
 	defer fin()

@@ -58,3 +58,11 @@ for (const [s, att] of plus) test(s, () => { const f = de(s, 0); assert.ok(f, 'r
 
 test('Deauville entre deux notes', () => assert.equal(M.scores('Score de Deauville 3 à 4 au niveau du médiastin.')[0].val, '3 à 4'));
 test('phrase coupée par une ligne vide', () => { const f = de('Masse médiastinale de 41 mm (72 mm\n\nprécédemment), SUVmax passant de 14,8 à 3,6.', 0); assert.deepEqual([f.mm, f.mmAvant, f.suv, f.suvAvant], [41, 72, 3.6, 14.8]); });
+import { verifier, demander, demandePassage } from '../ui/engine/ia.js';
+test('contrôle des réponses de l’IA', () => {
+  const s = "Régression de l'adénopathie hilaire droite, 9 mm contre 22 mm.";
+  assert.deepEqual(verifier('Le ganglion est plus petit : 9 mm, contre 22 mm avant.', s), []);
+  for (const m of ['Le ganglion fait 9 mm contre 23 mm avant.', 'Le cancer diminue : 9 mm contre 22 mm.', 'Bonne nouvelle, le ganglion est passé de 22 mm à 9 mm.', 'Le ganglion a augmenté, de 9 mm à 22 mm.', 'Le ganglion mesure 9 mm.', 'The node is smaller, 9 mm and 22 mm.']) assert.ok(verifier(m, s).length, m);
+  assert.ok(verifier('Il y a du liquide autour du poumon.', "Pas d'épanchement pleural.").length);
+});
+test('une panne n’est pas prise pour une mauvaise réponse', async () => { await assert.rejects(demander(async () => { throw new Error('panne'); }, demandePassage('x'), 'x')); });

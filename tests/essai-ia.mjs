@@ -20,13 +20,13 @@ const C = ["Bonne réponse métabolique partielle. Score de Deauville 3 au nivea
 const Q = "- Ganglion au-dessus de la clavicule gauche : plus petit, 22 mm puis 9 mm, SUV 11,4 puis 2,1.\n- Nodule du poumon gauche de 8 mm : nouveau, à contrôler.\n- Kyste du rein gauche : stable, 32 mm.\n- Foyer de la vertèbre L3 : SUV 5,1 puis 2,9.";
 let jetons = 0, ms = 0, lu = 0, luMs = 0;
 const parler = async d => {
-  const r = await fetch(url + '/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ messages: [{ role: 'system', content: d.sys }, { role: 'user', content: d.msg }], temperature: d.temp, max_tokens: d.max, chat_template_kwargs: { enable_thinking: false }, response_format: { type: 'json_schema', json_schema: { name: 'r', strict: true, schema: d.schema } } }) });
+  const r = await fetch(url + '/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ messages: [{ role: 'system', content: d.sys }, ...(d.ex || []).flatMap(([u, a]) => [{ role: 'user', content: u }, { role: 'assistant', content: a }]), { role: 'user', content: d.msg }], temperature: d.temp, max_tokens: d.max, chat_template_kwargs: { enable_thinking: false } }) });
   const j = await r.json(); if (!r.ok) { console.log('ERREUR', JSON.stringify(j).slice(0, 300)); throw new Error('http'); }
   const t = j.timings || {}; jetons += t.predicted_n || 0; ms += t.predicted_ms || 0; lu += t.prompt_n || 0; luMs += t.prompt_ms || 0;
-  dernier = j.choices[0].message.content || ''; return dernier;
+  dernier = j.choices[0].message.content || ''; if (j.choices[0].message.reasoning_content) console.log('RÉFLEXION', j.choices[0].message.reasoning_content.length); return dernier;
 };
 let dernier = ''; const L = [`# ${nom}`]; let bons = 0, premiers = 0, n = 0; const t0 = Date.now();
-const faire = async (d, s) => { n++; const r = await demander(parler, d, s); if (r.ok) bons++; if (r.ok && !r.essai) premiers++; L.push('', `> ${s}`, r.ok ? `OK (essai ${r.essai + 1})` : `REFUSÉ ${r.pb.join(', ')} :: ${dernier}`); if (r.simple) L.push('simple: ' + r.simple); if ('detail' in r) L.push('detail: ' + r.detail); if (r.questions) L.push(...r.questions.map(q => '- ' + q)); };
+const faire = async (d, s) => { n++; const r = await demander(parler, d, s); if (r.ok) bons++; if (r.ok && !r.essai) premiers++; L.push('', `> ${s}`, r.ok ? `OK (essai ${r.essai + 1})` : `REFUSÉ ${r.pb.join(', ')} :: ${dernier}`); if (r.simple) L.push('simple: ' + r.simple); if (r.questions) L.push(...r.questions.map(q => '- ' + q)); };
 for (const p of P) await faire(demandePassage(p), p);
 for (const c of C) await faire(demandeConclusion(c), c);
 await faire(demandeQuestions(Q), Q);

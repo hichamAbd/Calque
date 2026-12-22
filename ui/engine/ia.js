@@ -1,47 +1,42 @@
 // Ce que l'IA a le droit de faire : redire UN passage en mots simples, ou proposer
 // des questions. Elle ne compare rien et ne calcule rien. Chaque réponse est
 // vérifiée par du code avant d'être montrée.
-import { termes, siteDe } from './moteur.js';
+import { termes, siteDe, mesures } from './moteur.js';
 
-const REGLES = `Tu aides une personne sans formation médicale à comprendre un compte rendu de radiologie écrit en français.
+const REGLES = `Tu expliques un compte rendu de radiologie à une personne qui n'a aucune formation médicale. On te donne un passage. Tu le redis en français de tous les jours, en 1 à 4 phrases courtes.
 Règles :
-- Réponds en français simple, avec des phrases courtes.
-- Redis seulement ce que le passage dit. N'ajoute aucune cause, aucun diagnostic, aucun pronostic, aucun conseil de traitement.
-- Ne donne aucun chiffre qui n'est pas dans le passage.
-- Si le radiologue emploie « suspect », « probable » ou « à contrôler », garde la même prudence.
-- Ne rassure pas et n'inquiète pas : reste neutre.
-- Si le passage dit qu'il n'y a pas quelque chose, dis bien qu'il n'y en a pas.`;
+- Remplace chaque mot médical par son sens simple. Ne le recopie pas.
+- Redis tout ce que dit le passage, et rien d'autre : pas de cause, pas de diagnostic, pas de conseil, pas d'avis.
+- Garde les chiffres importants tels quels, avec leur unité. N'en ajoute aucun.
+- Garde les doutes du radiologue : « suspect », « probable », « à contrôler ».
+- Garde les négations : ce qui est absent reste absent.
+- Ne rassure pas et n'inquiète pas.
+- Écris seulement l'explication, sans titre ni liste.`;
 
-const obj = (p) => ({ type: 'object', properties: p, required: Object.keys(p), additionalProperties: false });
-const txt = { type: 'string' };
+// Des exemples valent mieux qu'une longue consigne pour un petit modèle.
+const EX_PASSAGE = [
+  ["Diminution de l'adénopathie axillaire gauche, mesurant 7 mm contre 15 mm, SUVmax 1,9 contre 6,3.", "Le ganglion situé sous le bras gauche est plus petit : il mesure 7 mm, contre 15 mm avant. Il est aussi moins actif sur l'image : la valeur est de 1,9, contre 6,3 avant."],
+  ["Lésion hypodense du segment IV du foie de 12 mm, non spécifique.", "Il y a une zone plus sombre de 12 mm dans une partie du foie. L'image ne permet pas de dire ce que c'est."],
+  ["Absence d'épanchement péricardique.", "Il n'y a pas de liquide anormal autour du cœur."],
+  ["Foyer hypermétabolique suspect de la 5e côte droite, SUVmax 4,4.", "Une zone de la 5e côte, à droite, est plus active que la normale sur l'image, avec une valeur de 4,4. Le radiologue la trouve suspecte : cela demande à être vérifié, ce n'est pas une certitude."],
+];
 
 function reperes(passage) {
   const vus = new Set(), l = [];
-  for (const t of termes(passage)) if (!vus.has(t.g.t) && l.length < 6) { vus.add(t.g.t); l.push(`- ${t.g.t} : ${t.g.s}`); }
-  return l.length ? `\n\nSens des mots (sûr) :\n${l.join('\n')}` : '';
+  for (const t of termes(passage)) if (!vus.has(t.g.t) && l.length < 5) { vus.add(t.g.t); l.push(`- ${t.g.t} : ${t.g.s}`); }
+  return l.length ? `\n\nSens des mots :\n${l.join('\n')}` : '';
 }
+const passageMsg = (p, plus = '') => `Passage : « ${p.trim()} »${plus}`;
+const exemples = EX_PASSAGE.map(([q, r]) => [passageMsg(q), r]);
 
-export function demandePassage(passage, lieu) {
-  return {
-    sys: REGLES,
-    msg: `Passage du radiologue :\n« ${passage.trim()} »${reperes(passage)}${lieu ? `\n\nEndroit du corps : ${lieu}.` : ''}\n\nÉcris :\n- "simple" : ce que dit ce passage, en 1 à 3 phrases simples.\n- "detail" : le même passage pour quelqu'un qui veut comprendre les mots médicaux, en 2 à 4 phrases, sans rien ajouter au sens.`,
-    schema: obj({ simple: txt, detail: txt }), max: 420,
-  };
-}
-export function demandeConclusion(texte) {
-  return {
-    sys: REGLES,
-    msg: `Conclusion du radiologue :\n« ${texte.trim()} »${reperes(texte)}\n\nÉcris dans "simple" ce que dit cette conclusion, point par point, en 2 à 5 phrases simples.`,
-    schema: obj({ simple: txt }), max: 380,
-  };
-}
-export function demandeQuestions(resume) {
-  return {
-    sys: `Tu aides une personne à préparer son rendez-vous avec le médecin qui suit ses examens. Tu écris des questions courtes, en français, à la première personne. Elles sont ouvertes et neutres. Elles ne contiennent ni diagnostic, ni pronostic, ni conseil, ni chiffre absent du résumé.`,
-    msg: `Ce que disent les comptes rendus :\n${resume}\n\nÉcris 4 questions utiles à poser au médecin, chacune sur un point précis ci-dessus.`,
-    schema: obj({ questions: { type: 'array', items: txt, minItems: 3, maxItems: 5 } }), max: 320,
-  };
-}
+export const demandePassage = (passage, lieu) => ({ sys: REGLES, ex: exemples, msg: passageMsg(passage, reperes(passage) + (lieu ? `\n\nEndroit du corps : ${lieu}.` : '')), max: 220 });
+export const demandeConclusion = texte => ({ sys: REGLES, ex: exemples, msg: passageMsg(texte, reperes(texte)), max: 340 });
+export const demandeQuestions = resume => ({
+  liste: true,
+  sys: `Tu aides une personne à préparer son rendez-vous avec le médecin qui suit ses examens. À partir du résumé, écris 4 questions courtes à lui poser, en français simple, à la première personne, une par ligne. Chaque question porte sur un point précis du résumé et finit par « ? ». Pas de diagnostic, pas de pronostic, pas de conseil, pas de chiffre absent du résumé.`,
+  ex: [["- Ganglion, aisselle droite : plus petit, 15 mm avant, 7 mm maintenant\n- Foyer actif, 5e côte : nouveau", "Le ganglion de l'aisselle droite a diminué : est-ce ce que vous attendiez ?\nLa zone active sur la 5e côte est nouvelle : comment saura-t-on ce que c'est ?\nEst-ce que je dois surveiller quelque chose d'ici le prochain examen ?\nQuand faut-il refaire un examen ?"]],
+  msg: resume, max: 220,
+});
 
 /* ---------- Vérification ---------- */
 
@@ -68,10 +63,20 @@ export function verifier(reponse, source, repere = '') {
   const pb = [], r = net(reponse), s = net(source), dans = nums(source + ' ' + repere);
   if (reponse.trim().length < 12) pb.push('réponse vide');
   for (const n of nums(reponse)) if (!dans.some(x => Math.abs(x - n) < 1e-9 || Math.abs(x * 10 - n) < 1e-9 || Math.abs(x / 10 - n) < 1e-9)) pb.push(`chiffre ajouté : ${n}`);
+  // Une taille avant/après ne doit pas être à moitié perdue, ni inversée
+  const t = [...source.matchAll(/(\d+(?:[.,]\d+)?)\s*(mm|cm)/g)].map(m => m[1]);
+  if (t.length === 2 && nums(reponse).filter(n => t.some(x => parseFloat(x.replace(',', '.')) === n)).length === 1) pb.push('une des deux tailles manque');
   // Une phrase du glossaire peut dire « cancer » : seul le passage compte ici.
   for (const [a, b] of GRAVES) { const m = r.match(a); if (m && !b.test(s)) pb.push(`mot ajouté : ${m[0]}`); }
   if (HAUSSE.test(r) && !/augment|major|progress|accr|croiss|plus|apparition|appar|megal|dilat|epaiss|hypertroph|volumin|adenopath|adenomeg|hyper/.test(s)) pb.push('dit une augmentation');
   if (BAISSE.test(r) && !/diminu|regress|reduc|redui|moins|moindre|dispar|contre|reponse|passant|versus|resid|atteno|attenu|precedemment|tassement|hypo|steno|fonte/.test(s)) pb.push('dit une diminution');
+  // Le sens du changement vient des chiffres, pas de l'IA
+  const v = mesures(source), sens = k => { const x = v.find(m => m.k === k && !m.avant), y = v.find(m => m.k === k && m.avant); return x && y ? Math.sign(x.val - y.val) : 0; };
+  const sm = sens('mm'), ss = sens('suv'), monte = /augment|agrandi|grossi|plus (?:gros|grand|acti|intens|eleve)[a-z]* qu'(?:avant|auparavant)/.test(r), descend = /diminu|reduit|retreci|regress|plus petit|moins (?:gros|grand|acti|intens|eleve)/.test(r);
+  if ((sm < 0 || ss < 0) && sm <= 0 && ss <= 0 && monte && !descend) pb.push('changement dans le mauvais sens');
+  if ((sm > 0 || ss > 0) && sm >= 0 && ss >= 0 && descend && !monte) pb.push('changement dans le mauvais sens');
+  const pr = r.match(/(?:de|passe de|etait de) (\d+(?:[.,]\d+)?) ?(?:mm|cm)? a (\d+(?:[.,]\d+)?)/);
+  if (pr && sm && Math.sign(parseFloat(pr[2].replace(',', '.')) - parseFloat(pr[1].replace(',', '.'))) === -sm && !/x|×/.test(pr[0])) pb.push('tailles inversées');
   if (/\b(?:the|and|with|shows|lesion is)\b/.test(r)) pb.push('pas en français');
   // Tout est nié dans le passage, mais plus rien ne l'est dans la réponse
   if (/^(?:pas d|absence d|aucun)/.test(s) && !/\b(?:pas|aucun|aucune|absence|sans|ni)\b|n'(?:y )?a pas/.test(r)) pb.push('négation perdue');
@@ -79,26 +84,24 @@ export function verifier(reponse, source, repere = '') {
   return pb;
 }
 
-const lireJson = t => { const m = t.match(/\{[\s\S]*\}/); return JSON.parse(m ? m[0] : t); };
+const propre = t => t.replace(/<[^>]{1,20}>/g, '').replace(/[*#_`]/g, '').replace(/^\s*(?:explication|réponse)\s*:\s*/i, '').replace(/[ \t]+/g, ' ').trim();
 
-// parler({sys,msg,schema,max,temp}) -> texte. Deux essais, puis on renonce.
+// parler({sys,ex,msg,max,temp}) -> texte. Deux essais, puis on renonce. Une panne remonte telle quelle.
 export async function demander(parler, d, source, repere = '') {
-  let pb = [];
+  let pb = [], brut = '';
   for (let essai = 0; essai < 2; essai++) {
-    let rep;
-    {
-      const plus = essai ? `\n\nAttention, ton premier essai avait un défaut (${pb.slice(0, 3).join(' ; ')}). Reste au plus près du passage.` : '';
-      const brut = await parler({ ...d, msg: d.msg + plus, temp: essai ? 0.4 : 0.1 }); // une panne remonte telle quelle
-      try { rep = lireJson(brut); } catch { pb = ['réponse illisible']; continue; }
-    }
-    if (rep.questions) {
-      const ok = rep.questions.map(q => q.trim()).filter(q => /\?$/.test(q) && !verifier(q, source + ' traitement augment diminu biopsie', repere).length);
-      if (ok.length >= 2) return { ok: true, questions: ok, essai };
+    const plus = essai ? `\n\nTon premier essai avait un défaut (${pb.slice(0, 3).join(' ; ')}). Reste au plus près du passage.` : '';
+    brut = propre(await parler({ sys: d.sys, ex: d.ex, max: d.max, msg: d.msg + plus, temp: essai ? 0.4 : 0.1 }) || '');
+    if (d.liste) {
+      const ok = brut.split('\n').map(q => q.replace(/^\s*(?:[-•]|\d+[.)])\s*/, '').trim()).filter(q => /\?$/.test(q) && !verifier(q, source + ' traitement augment diminu biopsie', repere).length);
+      if (ok.length >= 2) return { ok: true, questions: ok.slice(0, 5), essai };
       pb = ['questions hors sujet']; continue;
     }
-    pb = verifier(rep.simple, source, repere);
-    if (!pb.length) { if (rep.detail && verifier(rep.detail, source, repere).length) rep.detail = null; return { ok: true, ...rep, essai }; }
+    brut = brut.replace(/\s*\n+\s*/g, ' ');
+    if (!/[.!?»)]$/.test(brut)) { pb = ['réponse coupée']; continue; }
+    pb = verifier(brut, source, repere);
+    if (!pb.length) return { ok: true, simple: brut, essai };
   }
-  return { ok: false, pb };
+  return { ok: false, pb, brut };
 }
 export const nomLieu = f => (f && f.site ? siteDe(f.site).nom : '');

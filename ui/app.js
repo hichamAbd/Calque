@@ -200,8 +200,7 @@ function volet(r) {
   else if (sans.length) out.push(...sans.map(s => h('p.simple', s)));
   if (!a) { if (E.ia?.installee) out.push(h('p.par', travail && travail.k === cle(src) ? 'L’IA écrit une explication…' : D.reglages.auto ? 'L’explication de l’IA arrive.' : bouton('Expliquer avec l’IA', () => lancerIA(true), 'nu', { style: 'margin-left:-9px' }))); else if (!sans.length && !mots.length) out.push(h('p.doux', 'Installez l’IA dans les réglages pour une explication en mots simples.')); }
   else if (a.refus) out.push(h('p.par', 'L’IA n’a pas donné d’explication assez fiable pour ce passage. Les définitions ci-dessous sont sûres.'), bouton('Réessayer', () => { delete doc().ia[cle(src)]; peindre(); lancerIA(); }, 'nu', { style: 'margin-left:-9px' }));
-  if (a?.detail) out.push(h('details', h('summary', 'Détail médical'), h('p', a.detail)));
-  if (mots.length) out.push(h('details', { open: !a?.simple }, h('summary', 'Les mots'), h('dl', mots.map(g => h('div', h('dt', g.t), h('dd', g.s), h('dd.m', g.d))))));
+  if (mots.length) out.push(h('details', { open: !a?.simple }, h('summary', 'Les mots, avec le détail médical'), h('dl', mots.map(g => h('div', h('dt', g.t), h('dd', g.s), h('dd.m', g.d))))));
   if (p && concl) out.push(h('p', { style: 'margin-top:15px' }, bouton('Revenir à la conclusion', () => choisirSansSaut(null), 'nu', { style: 'margin-left:-9px' })));
   return out;
 }
@@ -313,7 +312,7 @@ async function lancerIA(force) {
       fileIA = taches(); travail = fileIA[0]; if (!travail) break; peindreEtatIA();
       const t = travail, r = await demander(q => api('ia', q, 'POST', ctl.signal).then(x => x.texte), t.dem(), t.src);
       if (ctl.signal.aborted) break;
-      d.ia[t.k] = r.ok ? { simple: r.simple, detail: r.detail || null } : { refus: true }; faitIA++; garder();
+      d.ia[t.k] = r.ok ? { simple: r.simple } : { refus: true }; faitIA++; garder();
       if (vue === 'rapport') { const v = document.querySelector('.volet'), x = rap(arg); if (v && x) { const s = v.scrollTop; v.replaceChildren(...volet(x).flat(3).filter(Boolean)); v.scrollTop = s; } }
       if (force && !D.reglages.auto) break;
     }
