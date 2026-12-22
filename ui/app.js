@@ -1,6 +1,6 @@
 import * as M from './engine/moteur.js';
 import { EXAMENS, GLOSSAIRE } from './engine/lexique.js';
-import { demandePassage, demandeConclusion, demandeQuestions, demander, nomLieu } from './engine/ia.js';
+import { demandePassage, demandeConclusion, demandeQuestions, demander } from './engine/ia.js';
 import { h, svg, bouton, api, annoncer, confirmer, taille, cle, pluriel } from './outils.js';
 
 const app = document.getElementById('app');
@@ -299,9 +299,9 @@ async function questionsIA() {
 let travail = null, arretIA = null, fileIA = [], faitIA = 0, erreurIA = '', tourne = false;
 function taches() {
   const d = doc(), l = [], aj = (src, dem, k = cle(src)) => { if (src && !d.ia[k] && !l.some(x => x.k === k)) l.push({ k, src, dem }); };
-  if (vue === 'rapport' && rap(arg) && choix) { const r = rap(arg), s = r.texte.slice(...choix).replace(/\s+/g, ' ').trim(); aj(s, () => demandePassage(s, '')); }
+  if (vue === 'rapport' && rap(arg) && choix) { const r = rap(arg), s = r.texte.slice(...choix).replace(/\s+/g, ' ').trim(); aj(s, () => demandePassage(s)); }
   for (const r of [...suivi.tries].reverse()) { const c = M.conclusionDe(r.texte); aj(c, () => demandeConclusion(c.slice(0, 1800))); }
-  for (const r of [...suivi.tries].reverse()) for (const { p, f } of passages(r)) { const s = r.texte.slice(...p).replace(/\s+/g, ' ').trim(); aj(s, () => demandePassage(s, nomLieu(f))); }
+  for (const r of [...suivi.tries].reverse()) for (const { p } of passages(r)) { const s = r.texte.slice(...p).replace(/\s+/g, ' ').trim(); aj(s, () => demandePassage(s)); }
   return l;
 }
 async function lancerIA(force) {

@@ -12,10 +12,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { nom: medgemma2-q4, depot: unsloth/medgemma-2-E4B-it-GGUF, motif: 'UD-Q4_K_XL[.]gguf$' }
-          - { nom: medgemma2-q2, depot: unsloth/medgemma-2-E4B-it-GGUF, motif: 'UD-Q2_K_XL[.]gguf$' }
-          - { nom: gemma4-e4b-q4, depot: unsloth/gemma-4-E4B-it-GGUF, motif: 'E4B-it-Q4_K_M[.]gguf$' }
-          - { nom: gemma4-e2b-q4, depot: unsloth/gemma-4-E2B-it-GGUF, motif: 'E2B-it-Q4_K_M[.]gguf$' }
+          - { nom: medgemma2-q4-4go, mem: 4000M, depot: unsloth/medgemma-2-E4B-it-GGUF, motif: 'UD-Q4_K_XL[.]gguf$' }
+          - { nom: medgemma2-q4-3go, mem: 3200M, depot: unsloth/medgemma-2-E4B-it-GGUF, motif: 'UD-Q4_K_XL[.]gguf$' }
+          - { nom: medgemma2-q2-3go, mem: 3200M, depot: unsloth/medgemma-2-E4B-it-GGUF, motif: 'UD-Q2_K_XL[.]gguf$' }
+          - { nom: gemma4-e2b-3go, mem: 3200M, depot: unsloth/gemma-4-E2B-it-GGUF, motif: 'E2B-it-Q4_K_M[.]gguf$' }
     steps:
       - uses: actions/checkout@v4
       - name: Fichiers disponibles
@@ -30,14 +30,15 @@ jobs:
         run: |
           gh api "repos/ggml-org/llama.cpp/releases?per_page=30" > r.json
           jq -r '.[]|"\(.tag_name) \(.published_at) \(.assets|length)"' r.json | head -12
-          jq -r '[.[]|select(.assets|length>5)][0].assets[]|"\(.name) \(.size) \(.digest)"' r.json
+          true
           U=$(jq -r '[.[].assets[]|select(.name|test("ubuntu.*x64"))|select(.name|test("vulkan|cuda|hip|rocm|sycl|openvino";"i")|not)|.browser_download_url][0]' r.json); echo "$U"
-          curl -fsL "$U" -o l.tgz && mkdir l && (tar xzf l.tgz -C l || unzip -q l.tgz -d l); find l | grep -iE 'llama[^/]*$' | head -40
+          curl -fsL "$U" -o l.tgz && mkdir l && (tar xzf l.tgz -C l || unzip -q l.tgz -d l); true
           curl -fsSL --retry 3 -o m.gguf "https://huggingface.co/${{ matrix.depot }}/resolve/$S/$F"
       - name: Essai
         run: |
           B=$(find l -name llama-server | head -1); chmod +x $B; export LD_LIBRARY_PATH=$(dirname $B)
-          /usr/bin/time -v $B -m m.gguf -c 4096 -np 1 -t 4 --jinja --reasoning off --no-ui --host 127.0.0.1 --port 8099 > s.log 2>&1 &
+          sync; echo 3 | sudo tee /proc/sys/vm/drop_caches > /dev/null # comme un PC de 8 Go où il reste peu de mémoire, et 2 cœurs
+          sudo systemd-run --scope -p MemoryMax=${{ matrix.mem }} -p MemorySwapMax=0 env LD_LIBRARY_PATH=$LD_LIBRARY_PATH $B -m m.gguf -c 3072 -np 1 -b 256 -ub 256 --cache-ram 0 --no-repack -t 2 --jinja --reasoning off --no-ui --host 127.0.0.1 --port 8099 > s.log 2>&1 &
           for i in $(seq 90); do curl -sf localhost:8099/health && break; sleep 2; done
           node tests/essai-ia.mjs http://127.0.0.1:8099 ${{ matrix.nom }} || true
           P=$(pgrep -x llama-server | head -1); grep -E 'VmHWM|RssAnon|RssFile' /proc/$P/status; tail -5 s.log

@@ -539,6 +539,14 @@ export function lieuDe(f) {
   return t;
 }
 
+// Les endroits du corps nommés dans un passage, avec leur nom simple
+export function lieuxDans(texte) {
+  const t = adoucir(texte), out = [];
+  for (const z of trouver(Z, t)) if (!out.some(o => o.id === z.e.id)) out.push({ id: z.e.id, mot: z.mot, nom: z.e.nom });
+  const v = vertebreDans(t); if (v && !out.some(o => o.id === 'vertebre')) out.push({ id: 'vertebre', mot: v, nom: 'vertèbre ' + v });
+  return out;
+}
+
 /* ---------- Scores, glossaire, phrases toutes faites ---------- */
 
 export function scores(texte) {

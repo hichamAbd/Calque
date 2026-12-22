@@ -235,7 +235,7 @@ func (i *IA) demarrer(ctx context.Context) error {
 	l.Close()
 	cle := hasard()
 	c := exec.Command(filepath.Join(i.extras, "llama", "llama-server"+exe()),
-		"-m", i.f(), "-c", "3072", "-np", "1", "-b", "256", "-ub", "256", "--jinja", "--offline", "--reasoning", "off", "--no-ui", "--cache-ram", "0",
+		"-m", i.f(), "-c", "3072", "-np", "1", "-b", "256", "-ub", "256", "--jinja", "--offline", "--reasoning", "off", "--no-ui", "--cache-ram", "0", "--no-repack",
 		"--host", "127.0.0.1", "--port", fmt.Sprint(port))
 	c.Env = append(os.Environ(), "LLAMA_API_KEY="+cle)
 	discret(c)

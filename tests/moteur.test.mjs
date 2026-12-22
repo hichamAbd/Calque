@@ -66,3 +66,8 @@ test('contrôle des réponses de l’IA', () => {
   assert.ok(verifier('Il y a du liquide autour du poumon.', "Pas d'épanchement pleural.").length);
 });
 test('une panne n’est pas prise pour une mauvaise réponse', async () => { await assert.rejects(demander(async () => { throw new Error('panne'); }, demandePassage('x'), 'x')); });
+test('l’IA ne change pas d’organe', () => {
+  assert.ok(verifier('Petite zone de 6 mm en haut du foie droit.', 'Nodule du lobe supérieur droit de 6 mm.').length);
+  assert.deepEqual(verifier('Petite zone de 6 mm en haut du poumon droit.', 'Nodule du lobe supérieur droit de 6 mm.'), []);
+  assert.ok(verifier('Le ganglion sous la clavicule gauche mesure 9 mm.', 'Adénopathie sus-claviculaire gauche de 9 mm.').length);
+});
