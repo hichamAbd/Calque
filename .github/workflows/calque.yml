@@ -1,0 +1,68 @@
+name: Calque pour Windows
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['**.go', 'modele.json', 'ui/**', 'installeur/**', 'tests/windows.mjs', '.github/workflows/calque.yml']
+permissions: { contents: write }
+concurrency: { group: calque, cancel-in-progress: true }
+jobs:
+  construire:
+    runs-on: windows-latest
+    timeout-minutes: 80
+    defaults: { run: { shell: bash } }
+    env: { GH_TOKEN: '${{ github.token }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: '1.27', cache: false }
+      - name: Essais du moteur
+        run: |
+          node --test tests/moteur.test.mjs
+          V=$(sed -n 's/^const Version = //p' main.go | tr -d '\r'); echo "VERSION=$V" >> $GITHUB_ENV
+      - name: Programme
+        run: |
+          mkdir -p paquet/moteurs/llama paquet/moteurs/tesseract/tessdata/configs paquet/licences sortie
+          go run github.com/tc-hib/go-winres@v0.3.3 simply --icon installeur/calque.ico --manifest gui --product-name Calque --file-description Calque --product-version "$VERSION.0.0.0" --file-version "$VERSION.0.0.0" --original-filename Calque.exe
+          go vet ./... && GOARCH=amd64 go build -trimpath -ldflags "-H windowsgui -s -w" -o paquet/Calque.exe .
+      - name: Moteur d'IA (llama.cpp)
+        run: |
+          . installeur/versions.sh
+          if [ -z "$LLAMA_URL" ]; then
+            gh api "repos/ggml-org/llama.cpp/releases?per_page=30" > /tmp/r.json
+            jq -r '.[]|select(.assets|length>5)|"\(.tag_name) \(.published_at)"' /tmp/r.json | head -3
+            jq -r '[.[]|select(.assets|length>5)][0].assets[]|"\(.browser_download_url) \(.digest)"' /tmp/r.json | grep -iE "win" 
+            LLAMA_URL=$(jq -r '[.[].assets[]|select(.name|test("win.*cpu.*x64|win.*x64.*cpu"))|.browser_download_url][0]' /tmp/r.json | tr -d '\r')
+          fi
+          curl -fsSL --retry 3 "$LLAMA_URL" -o /tmp/l.zip; sha256sum /tmp/l.zip; [ -z "$LLAMA_SHA" ] || echo "$LLAMA_SHA */tmp/l.zip" | sha256sum -c
+          mkdir -p /tmp/l && 7z x -y -o"$(cygpath -w /tmp/l)" "$(cygpath -w /tmp/l.zip)" > /dev/null; S=$(dirname "$(find /tmp/l -name 'llama-server.exe' | head -1)"); ls "$S"
+          cp "$S/llama-server.exe" "$S"/*.dll paquet/moteurs/llama/; find /tmp/l -iname 'LICENSE*' -exec cp {} paquet/licences/ \;
+          for d in msvcp140 vcruntime140 vcruntime140_1; do cp "/c/Windows/System32/$d.dll" paquet/moteurs/llama/; done
+      - name: Lecture des photos (Tesseract)
+        run: |
+          . installeur/versions.sh
+          choco install tesseract --no-progress -y | tail -4
+          T="/c/Program Files/Tesseract-OCR"; cp "$T/tesseract.exe" "$T"/*.dll paquet/moteurs/tesseract/; cp "$T/tessdata/configs/tsv" paquet/moteurs/tesseract/tessdata/configs/
+          curl -fsSL --retry 3 "https://github.com/tesseract-ocr/tessdata_best/raw/4.1.0/fra.traineddata" -o paquet/moteurs/tesseract/tessdata/fra.traineddata; sha256sum paquet/moteurs/tesseract/tessdata/fra.traineddata
+          [ -z "$FRA_SHA" ] || echo "$FRA_SHA *paquet/moteurs/tesseract/tessdata/fra.traineddata" | sha256sum -c
+          curl -fsSL https://raw.githubusercontent.com/tesseract-ocr/tesseract/main/LICENSE -o paquet/licences/tesseract.txt
+          curl -fsSL https://raw.githubusercontent.com/ggml-org/llama.cpp/master/LICENSE -o paquet/licences/llama.cpp.txt
+          cp installeur/LICENCES.txt paquet/licences/; cp ui/pdf/LICENSE paquet/licences/pdfjs.txt; du -sh paquet/moteurs/*
+      - name: Installeur
+        run: |
+          command -v iscc || ls "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" || choco install innosetup --no-progress -y | tail -3
+          "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" //Qp installeur/calque.iss; ls -la sortie
+      - name: Essai après installation
+        env: { AVEC_IA: '${{ vars.SANS_IA && '''' || ''1'' }}' }
+        run: |
+          powershell -c "Start-Process -Wait sortie\\Calque-Setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES'"; sleep 8
+          node tests/windows.mjs
+      - name: Publier
+        run: |
+          grep -q '"Sha256":"[0-9a-f]\{64\}"' modele.json || { echo "Modèle pas encore choisi : rien n'est publié."; exit 0; }
+          gh release view "v$VERSION" > /dev/null 2>&1 && { echo "Version $VERSION déjà publiée."; exit 0; }
+          S=$(sha256sum sortie/Calque-Setup.exe | cut -c1-64); N=$(tr -d '\r\n' < installeur/notes.txt)
+          jq -n --argjson v "$VERSION" --arg n "$N" --arg s "$S" '{version:$v,notes:$n,sha256:$s,url:"https://github.com/hichamAbd/Calque/releases/download/v\($v)/Calque-Setup.exe"}' > sortie/version.json; cat sortie/version.json
+          gh release create "v$VERSION" sortie/Calque-Setup.exe sortie/version.json --title "Calque $VERSION" --notes "$N
+
+          Sur un PC Windows : téléchargez **Calque-Setup.exe** ci-dessous, puis ouvrez-le."

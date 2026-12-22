@@ -86,10 +86,11 @@ export async function demander(parler, d, source, repere = '') {
   let pb = [];
   for (let essai = 0; essai < 2; essai++) {
     let rep;
-    try {
+    {
       const plus = essai ? `\n\nAttention, ton premier essai avait un défaut (${pb.slice(0, 3).join(' ; ')}). Reste au plus près du passage.` : '';
-      rep = lireJson(await parler({ ...d, msg: d.msg + plus, temp: essai ? 0.4 : 0.1 }));
-    } catch (e) { if (e.arret) throw e; pb = ['réponse illisible']; continue; }
+      const brut = await parler({ ...d, msg: d.msg + plus, temp: essai ? 0.4 : 0.1 }); // une panne remonte telle quelle
+      try { rep = lireJson(brut); } catch { pb = ['réponse illisible']; continue; }
+    }
     if (rep.questions) {
       const ok = rep.questions.map(q => q.trim()).filter(q => /\?$/.test(q) && !verifier(q, source + ' traitement augment diminu biopsie', repere).length);
       if (ok.length >= 2) return { ok: true, questions: ok, essai };

@@ -32,6 +32,10 @@ function adoucir(texte) {
     if (c[i] !== '\n') continue;
     let a = i - 1; while (a >= 0 && c[a] === ' ') a--;
     let b = i + 1; while (b < c.length && c[b] === ' ') b++;
+    if (c[b] === '\n' && a >= 0 && !/[.:;!?\n]/.test(c[a])) { // ligne vide au milieu d'une phrase
+      let e = b; while (e < c.length && /\s/.test(c[e])) e++;
+      if (/[\p{Ll}(]/u.test(c[e] || '') && !(a > 0 && i - a > 60)) { for (let k = i; k < e; k++) c[k] = ' '; continue; }
+    }
     if (a < 0 || b >= c.length || c[b] === '\n' || c[a] === '\n') continue;
     if (/[.:;!?]/.test(c[a])) continue;
     let l = a; while (l > 0 && c[l - 1] !== '\n') l--;
@@ -224,6 +228,12 @@ export function mesures(s) {
     else if (fin && !/^\s*[([]/.test(trou) && /[,;]|\bet\b|\bavec\b|\)/.test(trou)) etat = 'mtn';
     // « 12 mm le 03/02/2026 » entre parenthèses : une mesure ancienne
     if (etat === 'mtn' && /^\s*(?:mm|cm)?\s*(?:le|en|au)\s+(?:\d{1,2}[/.]|\d{1,2}\s+\p{L}+\s+\d{4}|janv|févr|mars|avril|mai|juin|juil|août|sept|oct|nov|déc)/iu.test(s.slice(x.b)) && /[([]\s*(?:SUV\S*\s*)?$/i.test(s.slice(0, x.a))) etat = 'avant';
+    // « 72 mm précédemment » : le mot vient après
+    const postAvant = /^\s*(?:mm|cm)?\s*(?:précédemment|antérieurement|auparavant|initialement|(?:sur|à|lors de) (?:l'examen|du) (?:précédent|antérieur|initial))(?!\s*(?:à|de|:)?\s*\d)/i.test(s.slice(x.b));
+    // « (12 mm, SUVmax 5,2 le 12/03/2026) » : toute la parenthèse est ancienne
+    const par = s.lastIndexOf('(', x.a), finPar = s.indexOf(')', x.a);
+    if (par > 0 && s.indexOf(')', par) === finPar && v.some(y => y !== x && y.k === x.k && y.b <= par) && /(?:le|en) (?:\d{1,2}[/. ]|janv|févr|mars|avril|mai|juin|juil|août|sept|oct|nov|déc)/i.test(s.slice(par, finPar))) { x.avant = true; fin = x.b; etat = 'mtn'; continue; }
+    if (postAvant) { x.avant = true; fin = x.b; continue; }
     if (x.force) etat = 'avant';
     x.avant = etat === 'avant'; fin = x.b;
   }
@@ -237,8 +247,8 @@ const FIN_NEG = u(/\b(?:mais|en revanche|hormis|except[ée]|en dehors|à l'excep
 const MOTS = {
   disparu: u(/\bdisparition (?!partielle|incompl|quasi)|\bdispar(?:u|ue|us|ues)\b|\br[ée]solu(?:e|s|es)?\b|\br[ée]solution (?:compl[èe]te|de)\b|\bn(?:e |')(?:est|sont|s?e?) ?(?:est |sont )?plus (?:visibles?|retrouv|individualis|vu|identifi|fixant)|\bplus de fixation\b|\bne fixent? plus\b/),
   petit: u(/\bquasi-?\s?disparition\b|\bdisparition (?:partielle|incompl[èe]te)\b|\br[ée]gress(?:ion|[ée]e?s?|e|ent|ant)\b|\bdiminu(?:tion|[ée]e?s?|e|ent|ant)\b|\br[ée]duction\b|\br[ée]duite?s?\b|\bmoins (?:volumineu|intens|actif|active|hyperm)/),
-  grand: u(/\bmajor(?:ation|[ée]e?s?|ant)\b|\baugment(?:ation|[ée]e?s?|e|ent|ant)\b|\bprogress(?:ion|[ée]e?s?|e|ent|ive|if)\b|\baccrue?s?\b|\baccroissement\b|\bplus (?:volumineu|intens|active?s?\b|hyperm)|\bcroissance\b/),
-  stable: u(/\bstables?\b|\bstabilit[ée]\b|\binchang[ée]e?s?\b|\bsans (?:modification|changement|[ée]volution)\b|\bsuperposables?\b|\bidentiques?\b|\bpas d'[ée]volution\b|\bnon [ée]volutif|\b(?:sans|pas de|pas d') ?(?:majoration|augmentation|progression)\b/),
+  grand: u(/\bmajor(?:ation|[ée]e?s?|ant)\b|\baugment(?:ation|[ée]e?s?|e|ent|ant)\b|\bprogress(?:ion|[ée]e?s?|e|ent|ive|if)\b|\baccrue?s?\b|\baccroissement\b|(?<!(?:le|la|les|dont) )\bplus (?:volumineu|intens|active?s?\b|hyperm)|\bcroissance\b/),
+  stable: u(/\bstables?\b|\bstabilit[ée]\b|\binchang[ée]e?s?\b|\bsans (?:modification|changement|[ée]volution)\b|\bsuperposables?\b|\bidentiques?\b|\bpas d'[ée]volution\b|\bnon [ée]volutif|\b(?:non|pas|peu) (?:significativement |notablement )?modifi[ée]|\b(?:sans|pas de|pas d') ?(?:majoration|augmentation|progression)\b/),
   nouveau: u(/\bapparition\b|\bapparue?s?\b|\bnouve(?:au|aux|l|lle|lles)\b|\bde novo\b|\bnon (?:visibles?|d[ée]crite?s?|pr[ée]sente?s?|connue?s?) (?:sur|ant[ée]rieurement|auparavant|pr[ée]c[ée]demment|lors)/),
 };
 function dit(s) {
@@ -303,7 +313,7 @@ export function analyser(rep) {
     for (const t of types) {
       const d = men[men.length - 1];
       const entre = d ? s.slice(d.b, t.a) : '';
-      if (d && (entre.length < 34 && !/[,;]|(?<!\p{L})(?:et|ou|ni|avec|puis|associ|sans|pas|mais)(?!\p{L})/iu.test(entre) || t.e.id === 'foyer' && !mesures(entre).length === false && !/(?<!\p{L})et(?!\p{L})/u.test(entre) && trouver(Z, s.slice(t.a)).length === 0 || t.e.id === 'foyer' && !/[;]|(?<!\p{L})(?:et|avec un|avec une)(?!\p{L})/iu.test(entre) && trouver(Z, s.slice(t.a)).length === 0)) { d.b2 = t.b; continue; }
+      if (d && (entre.length < 34 && !/[,;]|(?<!\p{L})(?:et|ou|ni|avec|puis|associ|sans|pas|mais)(?!\p{L})/iu.test(entre) || t.e.id === 'foyer' && !mesures(entre).length === false && !/(?<!\p{L})et(?!\p{L})/u.test(entre) && trouver(Z, s.slice(t.a)).length === 0 || t.e.id === 'foyer' && !/[;]|(?<!\p{L})(?:et|avec un|avec une)(?!\p{L})/iu.test(entre) && trouver(Z, s.slice(t.a)).length === 0 || d && /en regard d|correspondant à|au sein d/i.test(entre) && !/[;]/.test(entre) && trouver(Z, s.slice(t.a)).length === 0)) { d.b2 = t.b; if (['lesion', 'foyer'].includes(d.e.id) && !['lesion', 'foyer'].includes(t.e.id)) d.e = t.e; continue; }
       men.push({ ...t });
     }
     // Chaque anomalie a son morceau de phrase
@@ -505,13 +515,14 @@ function etatDe(p, dernier, tries) {
     const calcul = etat; etat = d.f.dit === 'stable' || calcul === 'stable' ? d.f.dit : 'mixte';
     base.notes.push(`Le radiologue parle plutôt de « ${{ grand: 'augmentation', petit: 'diminution', stable: 'stabilité' }[d.f.dit]} » : son avis compte plus que l’écart de mesure.`);
   }
-  if (prev && prev.examen !== d.examen && c.mm) base.notes.push('Deux types d’examen différents : les tailles se comparent avec prudence.');
+  if (prev && prev.examen !== d.examen && c.mm && c.mm.d !== 0) base.notes.push('Deux types d’examen différents : les tailles se comparent avec prudence.');
   if (d.f.ecart) base.notes.push(`Ce compte rendu donne aussi une autre taille : ${fmt(d.f.ecart)} mm.`);
   if (prev && d.f.mmAvant !== null && prev.f.mm !== null && Math.abs(prev.f.mm - d.f.mmAvant) > 1.5)
     base.notes.push(`Le radiologue cite ${fmt(d.f.mmAvant)} mm avant, mais le compte rendu précédent disait ${fmt(prev.f.mm)} mm.`);
   return { ...base, etat, comp: c, cite };
 }
 
+export const fmtS = n => n.toFixed(1).replace('.', ',');
 export const fmt = n => String(Math.round(n * 10) / 10).replace('.', ',');
 
 export function nomDe(fs) {
@@ -533,7 +544,7 @@ export function lieuDe(f) {
 export function scores(texte) {
   const out = [], t = adoucir(texte), aj = (nom, val, i) => { if (!out.some(o => o.nom === nom && o.val === val)) out.push({ nom, val, i }); };
   let m;
-  for (m of t.matchAll(/Deauville\s*(?:\(?\s*(?:score|à|de|est[ée]?|:|=|cot[ée]|coté|stade)?\s*(?:à|de|:)?\s*)([1-5])(?!\d)/gi)) aj('Score de Deauville', m[1], m.index);
+  for (m of t.matchAll(/Deauville\s*(?:\(?\s*(?:score|à|de|est[ée]?|:|=|cot[ée]|coté|stade)?\s*(?:à|de|:)?\s*)([1-5](?:\s*(?:à|-|ou|\/)\s*[1-5])?)(?!\d|\s*mm)/gi)) aj('Score de Deauville', m[1].replace(/\s*(?:-|\/)\s*/, ' à '), m.index);
   for (m of t.matchAll(/BI-?\s?RADS\s*(?:de l'ACR)?\s*:?\s*([0-6][a-c]?)|\bACR\s?([0-6][a-c]?)(?!\w)/gi)) aj('BI-RADS / ACR', m[1] || m[2], m.index);
   for (m of t.matchAll(/PI-?\s?RADS\s*(?:v\s?2(?:[.,]1)?)?\s*:?\s*([1-5])(?![.,]?\d)/gi)) aj('PI-RADS', m[1], m.index);
   for (m of t.matchAll(/TI-?\s?RADS\s*:?\s*([1-5])/gi)) aj('TI-RADS', m[1], m.index);
@@ -564,6 +575,6 @@ export function resume(suivi) {
 export function phraseEvolution(p) {
   const c = p.comp || {}, b = [];
   if (c.mm) b.push(c.mm.d === 0 ? `même taille, ${fmt(c.mm.apres)} mm` : `${fmt(c.mm.avant)} mm avant, ${fmt(c.mm.apres)} mm maintenant (${c.mm.d > 0 ? '+' : '−'}${fmt(Math.abs(c.mm.d))} mm${c.mm.sens === 0 ? ', dans la marge de mesure' : ''})`);
-  if (c.suv) b.push(`activité (SUV) ${fmt(c.suv.avant)} avant, ${fmt(c.suv.apres)} maintenant${c.suv.sens === 0 && c.suv.d !== 0 ? ', écart faible' : ''}`);
+  if (c.suv) b.push(`activité (SUV) ${fmtS(c.suv.avant)} avant, ${fmtS(c.suv.apres)} maintenant${c.suv.sens === 0 && c.suv.d !== 0 ? ', écart faible' : ''}`);
   return b.join(' ; ');
 }

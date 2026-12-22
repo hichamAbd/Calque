@@ -55,3 +55,6 @@ const plus = [
   ['Quasi-disparition du foyer hépatique du segment IV, SUVmax 2,6 contre 9,3.', { site: 'foie', detail: 'segment 4', suv: 2.6, suvAvant: 9.3, dit: 'petit' }],
 ];
 for (const [s, att] of plus) test(s, () => { const f = de(s, 0); assert.ok(f, 'rien trouvé'); for (const k in att) assert.deepEqual(f[k], att[k], `${k} : ${f[k]} au lieu de ${att[k]}`); });
+
+test('Deauville entre deux notes', () => assert.equal(M.scores('Score de Deauville 3 à 4 au niveau du médiastin.')[0].val, '3 à 4'));
+test('phrase coupée par une ligne vide', () => { const f = de('Masse médiastinale de 41 mm (72 mm\n\nprécédemment), SUVmax passant de 14,8 à 3,6.', 0); assert.deepEqual([f.mm, f.mmAvant, f.suv, f.suvAvant], [41, 72, 3.6, 14.8]); });

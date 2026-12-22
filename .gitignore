@@ -1,2 +1,5 @@
 calque.exe
-moteurs/
+paquet/
+sortie/
+*.syso
+essai-*.md
