@@ -105,3 +105,15 @@ test('phrases du récit', () => {
   assert.ok(v.includes('Le ganglion | au-dessus de la clavicule, à gauche | a diminué | 22 → 9 mm, activité 11,4 → 2,1'), v.join('\n'));
   assert.ok(v.includes('La zone active | dans la vertèbre L3 | est moins active | activité 5,1 → 2,9'), v.join('\n'));
 });
+test('ranger plusieurs pages en comptes rendus', () => {
+  const p = (texte, source, pdf) => ({ texte, source, pdf }), n = l => M.regrouper(l, '2026-12-27').map(g => g.length).join();
+  const A = 'SCANNER THORACIQUE du 03/02/2026\nINDICATION : toux.\nRÉSULTATS : nodule du lobe moyen de 6 mm.', A2 = 'Suite des résultats. Pas de lésion osseuse.\nCONCLUSION : nodule de 6 mm.', B = 'IRM HÉPATIQUE du 04/05/2026\nINDICATION : bilan, scanner du 03/02/2026.\nRÉSULTATS : lésion de 12 mm.\nCONCLUSION : angiome.';
+  assert.equal(n([p(A, '1.jpg'), p(A2, '2.jpg'), p(B, '3.jpg')]), '2,1'); assert.equal(n([p(A, 'a.pdf', 1), p(A2, 'a.pdf', 1), p(B, 'b.pdf', 1)]), '2,1');
+  assert.equal(n([p(A, '1.jpg'), p('SCANNER THORACIQUE du 03/02/2026\nPage 2/2\n' + A2, '2.jpg')]), '2'); assert.equal(n([p(A + '\nCONCLUSION : ok.', 'a.pdf', 1), p(B, 'a.pdf', 1)]), '1,1');
+  assert.equal(n([p(A2, 'a.pdf', 1), p(A2, 'b.pdf', 1)]), '1,1'); assert.equal(n([p(A, '1.jpg'), p('Comparaison au TEP-scan du 01/09/2025 : stabilité.\nCONCLUSION : stable.', '2.jpg')]), '2');
+});
+test('date sûre ou à vérifier', () => {
+  const q = t => M.chercherDate(t, '2026-12-27'); assert.deepEqual([q('Né le 01/02/1960\nScanner du 03/02/2026').d, q('Né le 01/02/1960\nScanner du 03/02/2026').sure], ['2026-02-03', true]);
+  assert.equal(q('Paris, le 05/06/2026\nCher confrère, voici le résultat.').sure, false); assert.equal(q('Édité le 09/06/2026\nIRM réalisée le 05/06/2026').d, '2026-06-05'); assert.equal(q('Aucune date ici').d, null);
+  assert.equal(q('INDICATION : nodule découvert au scanner du 28/08/2026.\nTEP réalisée le 09/11/2026').d, '2026-11-09');
+});

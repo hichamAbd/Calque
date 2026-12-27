@@ -47,7 +47,7 @@ function ecranOuvrir(msg) {
     bouton('Mot de passe oublié', async () => { if (await confirmer('Tout effacer ?', 'Le mot de passe ne peut pas être retrouvé. Vous pouvez effacer les comptes rendus enregistrés et repartir de zéro avec vos fichiers d’origine.', 'Tout effacer', true)) { try { await api('effacer', {}); ecranCreer(); } catch (x) { err.textContent = x.message; } } }, 'nu'));
   app.replaceChildren(h('.porte', f)); f.querySelector('#a').focus();
 }
-async function verrou(msg) { arreterIA(); await file; await api('fermer', {}).catch(() => 0); D = VIDE(); demo = suivi = choix = null; vue = 'frise'; arg = null; ecranOuvrir(msg); }
+async function verrou(msg) { arreterIA(); await file; await api('fermer', {}).catch(() => 0); D = VIDE(); demo = suivi = choix = lot = null; vue = 'frise'; arg = null; ecranOuvrir(msg); }
 async function entrer() {
   D = Object.assign(VIDE(), await api('donnees')); E = await api('etat'); recalculer(); peindre(); suivreIA(); lancerIA();
 }
@@ -58,13 +58,13 @@ setInterval(() => { if (Date.now() - geste > 20 * 60e3 && document.querySelector
 let ouvert = null; // la piste regardée de près
 function aller(v, a = null) { if (abandon) { abandon.abort(); abandon = null; } vue = v; arg = a; choix = null; ouvert = null; peindre(); scrollTo(0, 0); lancerIA(); }
 function peindre() {
-  const d = doc(), y = scrollY, lien = (v, t, n) => h('button.l', { type: 'button', 'aria-current': vue === v || v === 'frise' && vue === 'rapport' ? 'page' : null, onclick: () => aller(v) }, t, n ? h('span', n) : null);
+  const d = doc(), y = scrollY, lien = (v, t, n) => h('button.l', { type: 'button', 'aria-current': vue === v || v === 'frise' && vue === 'rapport' ? 'page' : null, onclick: async () => { if (lot && !await confirmer('Quitter sans ajouter ?', 'Les comptes rendus lus ne sont pas encore sur la frise.', 'Quitter', true)) return; lot = null; aller(v); } }, t, n ? h('span', n) : null);
   const w = h('main.w' + (vue === 'frise' || vue === 'rapport' || vue === 'ajout' ? '.large' : ''));
   if (demo) w.append(h('.bandeau.feuille', h('p', h('b', 'Exemple fictif. '), 'Ces comptes rendus sont inventés et ne seront pas enregistrés.'), bouton('Quitter l’exemple', quitterDemo)));
   w.append(...[VUES[vue]()].flat(3).filter(Boolean));
   app.replaceChildren(h('.cadre', h('header.haut', h('.marque', h('img', { src: 'icone.svg', alt: '' }), h('span', 'Calque')),
     h('nav', { 'aria-label': 'Menu' }, lien('frise', 'Examens'), lien('questions', 'Questions au médecin', d.questions.filter(q => !q.fait).length), lien('reglages', 'Réglages')),
-    h('div', { id: 'etatia' }), bouton('Verrouiller', () => verrou(), 'nu')), w));
+    h('div', { id: 'etatia' }), bouton('Verrouiller', async () => { if (lot && !await confirmer('Verrouiller sans ajouter ?', 'Les comptes rendus lus ne sont pas encore sur la frise.', 'Verrouiller', true)) return; verrou(); }, 'nu')), w));
   scrollTo(0, y); peindreEtatIA();
 }
 async function ouvrirDemo() {
@@ -80,7 +80,7 @@ const cleHist = r => 'h' + cle(M.indicationDe(r.texte) + '|' + M.conclusionDe(r.
 
 function frise(R, r) {
   return h('.frise.sans-impr', h('.rail', R.map(e => h('button.arret', { type: 'button', 'aria-current': e === r ? 'date' : null, onclick: () => aller('frise', e.id) }, h('i'), h('b', M.dateFr(e.date, 1)), h('span', M.examenDe(e.examen).nom))),
-    demo ? null : h('button.arret.plus', { type: 'button', onclick: () => aller('ajout') }, h('i', '+'), h('b', 'Ajouter'), h('span', 'un examen'))));
+    demo ? null : h('button.arret.plus', { type: 'button', onclick: () => aller('ajout') }, h('i', '+'), h('b', 'Ajouter'), h('span', 'des examens'))));
 }
 
 /* Le corps, vu de face */
@@ -240,7 +240,7 @@ let abandon = null;
 function vueAjout() {
   const z = h('div'), ex = arg && rap(arg);
   if (ex) formulaire(z, { texte: ex.texte, pages: [], ex }); else depot(z);
-  return [h('h1', { style: 'margin-bottom:22px' }, ex ? 'Corriger le compte rendu' : 'Ajouter un compte rendu'), z];
+  return [h('h1', { style: 'margin-bottom:22px' }, ex ? 'Corriger le compte rendu' : 'Ajouter des comptes rendus'), z];
 }
 const attente = (z, ctl) => { const t = h('h2', 'Lecture…'); z.replaceChildren(h('.depot', { role: 'status' }, h('.tourne'), t, h('p.doux', 'Tout se passe sur ce PC. Une page peut prendre une minute.'), h('.rang', bouton('Annuler', () => { ctl.abort(); depot(z); })))); return s => t.textContent = s; };
 // Les coins, puis le résultat à valider ; on peut revenir aux coins autant de fois qu'il faut
@@ -256,39 +256,90 @@ async function cadrer(z, image, quoi, deja, signal) {
 function depot(z, msg) {
   const inp = h('input', { type: 'file', accept: '.pdf,image/*,.heic,.heif', multiple: true, style: 'display:none', onchange: () => inp.files.length && lire([...inp.files]) });
   const lire = async fs => {
-    const ctl = abandon = new AbortController();
+    const ctl = abandon = new AbortController(), rates = [], plusieurs = fs.length > 1;
+    fs.sort((a, b) => a.name.localeCompare(b.name, 'fr', { numeric: true }));
     try {
-      let dire = attente(z, ctl); const { ouvrirFichier, lireImage } = await import('./lecture.js'), brut = [];
-      for (const f of fs) brut.push(...await ouvrirFichier(f, s => dire(s), ctl.signal));
-      // D'abord toutes les photos à redresser, puis la lecture : on n'attend qu'une fois
-      const ph = brut.filter(p => p.aRedresser);
-      for (const [k, p] of ph.entries()) { p.cadre = await cadrer(z, p.aRedresser, ph.length > 1 ? `, page ${k + 1} sur ${ph.length}` : '', null, ctl.signal); if (ctl.signal.aborted) return; }
-      dire = attente(z, ctl); await new Promise(r => setTimeout(r, 30)); const pages = [];
-      for (const [k, p] of brut.entries()) pages.push(p.aRedresser ? await lireImage(p.aRedresser, p.cadre, s => dire(brut.length > 1 ? `Page ${k + 1} sur ${brut.length} : ${s.toLowerCase()}` : s), ctl.signal) : p);
+      let dire = attente(z, ctl); const { ouvrirFichier, lireImage, alleger } = await import('./lecture.js'), brut = [];
+      const image = async f => (await ouvrirFichier(f, () => {}, ctl.signal))[0].aRedresser;
+      const rate = (f, e) => { if (ctl.signal.aborted || !plusieurs) throw e; rates.push(e.message || `« ${f.name} » n’a pas pu être lu.`); };
+      const photos = fs.filter(f => !(/pdf$/i.test(f.type) || /\.pdf$/i.test(f.name))); let k = 0;
+      // D'abord cadrer toutes les photos, puis tout lire : on n'attend qu'une fois
+      for (const f of photos) { k++; try { const i = await image(f), cadre = await cadrer(z, i, photos.length > 1 ? `, photo ${k} sur ${photos.length}` : '', null, ctl.signal); if (ctl.signal.aborted) return; if (photos.length > 1) cadre.plat = null; brut.push({ f, cadre }); } catch (e) { rate(f, e); } }
+      dire = attente(z, ctl); await new Promise(r => setTimeout(r, 30)); const pages = []; k = 0;
+      for (const f of fs) {
+        k++; const quoi = plusieurs ? `Fichier ${k} sur ${fs.length} : ` : '', dis = t => dire(quoi ? quoi + t.toLowerCase() : t);
+        try {
+          const p = photos.includes(f) ? brut.find(b => b.f === f) : null; if (photos.includes(f) && !p) continue; dis('Lecture…');
+          const l = p ? [alleger(await lireImage(await image(f), p.cadre, dis, ctl.signal), f)] : (await ouvrirFichier(f, dis, ctl.signal)).map(q => alleger(q));
+          for (const q of l) pages.push({ ...q, source: f.name, pdf: !p });
+        } catch (e) { rate(f, e); }
+      }
       if (ctl.signal.aborted) return; abandon = null;
-      formulaire(z, { texte: pages.map(p => p.texte).join('\n\n'), pages });
+      if (!pages.length) throw new Error(rates.join(' '));
+      const G = M.regrouper(pages, AUJ());
+      if (G.length === 1 && !plusieurs) formulaire(z, { texte: pages.map(p => p.texte).join('\n\n'), pages }); else trier(z, G.map(nouveauLot), rates);
     } catch (e) { if (!ctl.signal.aborted) depot(z, e.message || 'Ce fichier n’a pas pu être lu.'); }
   };
   const zone = h('.depot', { ondragover: e => { e.preventDefault(); zone.classList.add('sur'); }, ondragleave: () => zone.classList.remove('sur'), ondrop: e => { e.preventDefault(); zone.classList.remove('sur'); if (e.dataTransfer.files.length) lire([...e.dataTransfer.files]); } },
-    h('h2', 'Déposez le PDF ou les photos ici'), h('p.doux', 'Un seul compte rendu à la fois, avec toutes ses pages dans l’ordre. Le PDF donne le meilleur résultat, si vous l’avez.'),
+    h('h2', 'Déposez vos PDF et vos photos ici'), h('p.doux', 'Un ou plusieurs comptes rendus à la fois. Calque trouve la date de chacun et le range sur la frise.'),
     h('.rang', bouton('Choisir les fichiers', () => inp.click(), 'p'), bouton('Coller du texte', () => formulaire(z, { texte: '', pages: [] }))), inp);
-  z.replaceChildren(...[msg && h('p.err', { role: 'alert', style: 'margin-bottom:16px' }, msg), zone, h('p.note', 'Pour une photo : feuille à plat, bien éclairée, les quatre coins visibles. Gardez vos fichiers d’origine : Calque n’enregistre que le texte.')].filter(Boolean));
+  z.replaceChildren(...[msg && h('p.err', { role: 'alert', style: 'margin-bottom:16px' }, msg), zone, h('p.note', 'Pour une photo : feuille à plat, bien éclairée, les quatre coins visibles. Le PDF donne le meilleur résultat, si vous l’avez. Gardez vos fichiers d’origine : Calque n’enregistre que le texte.')].filter(Boolean));
+}
+/* Plusieurs comptes rendus d'un coup : on montre ce qui a été trouvé avant de ranger */
+let lot = null; // en cours, pas encore sur la frise
+const uni = t => t.replace(/\s+/g, ' ').trim();
+function nouveauLot(pages) {
+  const texte = pages.map(p => p.texte).join('\n\n'), q = M.chercherDate(texte, AUJ()), l = { pages, texte, date: q.d || '', sure: q.sure, extrait: q.extrait, examen: M.devinerExamen(texte), verifie: !pages.some(p => p.ocr) };
+  if (l.verifie && texte.trim().length < 40) l.verifie = false;
+  l.double = doc().rapports.some(r => uni(r.texte) === uni(texte)); return l;
+}
+function trier(z, L, rates = []) {
+  lot = L; scrollTo(0, 0);
+  const refaire = () => trier(z, L, rates), err = h('p.err', { role: 'alert' });
+  if (!L.length) { lot = null; return depot(z); }
+  const utiles = L.filter(l => !l.double), aVoir = utiles.filter(l => !l.verifie);
+  const verifier = l => { const n = aVoir.indexOf(l); formulaire(z, { texte: l.texte, pages: l.pages, lot: { ...l, titre: aVoir.length > 1 && n >= 0 ? `Vérification ${n + 1} sur ${aVoir.length}` : 'Vérification',
+    fini: v => { Object.assign(l, v, { sure: true, verifie: true }); const suite = L.find(q => !q.double && !q.verifie); suite && n >= 0 ? verifierSuite(suite) : refaire(); }, retour: refaire } }); scrollTo(0, 0); };
+  const verifierSuite = l => { trier(z, L, rates); document.querySelector(`[data-lot="${L.indexOf(l)}"]`)?.click(); };
+  const ranger = async () => {
+    const S = utiles.filter(l => l.verifie), sans = S.find(l => !l.date); if (sans) { err.textContent = 'Il manque une date. Indiquez-la dans la case encadrée.'; document.querySelector(`[data-date="${L.indexOf(sans)}"]`)?.focus(); return; }
+    const d = doc(), t = Date.now(); S.forEach((l, i) => d.rapports.push({ id: 'r' + (t + i).toString(36), texte: l.texte, date: l.date, examen: l.examen, source: l.pages.some(p => p.ocr) ? 'photo' : 'pdf', ajoute: AUJ() }));
+    await garder(); recalculer(); const reste = L.filter(l => !S.includes(l) && !l.double);
+    if (reste.length) { annoncer(`${pluriel(S.length, 'compte rendu ajouté', 'comptes rendus ajoutés')} à la frise.`); return trier(z, reste, []); }
+    lot = null; aller('frise', suivi.tries.at(-1).id); annoncer(`${pluriel(S.length, 'compte rendu ajouté', 'comptes rendus ajoutés')} à la frise.`);
+  };
+  const carte = (l, i) => {
+    const jumeau = l.date && (doc().rapports.some(r => r.date === l.date && r.examen === l.examen) || L.some(q => q !== l && !q.double && q.date === l.date && q.examen === l.examen));
+    const mot = l.double ? ['Déjà sur la frise', 'absent'] : !l.date ? ['Date non trouvée', 'grand'] : !l.verifie ? ['Chiffres à vérifier', 'grand'] : !l.sure ? ['Date à vérifier', 'grand'] : ['Prêt', 'petit'];
+    return h('article.feuille.lot' + (l.double ? '.double' : ''), h('.vignettes', l.pages.map((p, k) => [k ? h('button.couper', { type: 'button', title: 'Séparer ici', 'aria-label': `Séparer avant la page ${k + 1}`, onclick: () => { L.splice(i, 1, nouveauLot(l.pages.slice(0, k)), nouveauLot(l.pages.slice(k))); refaire(); } }, 'Séparer') : null, h('img', { src: p.apercu, alt: `Page ${k + 1}, ${p.source}` })])),
+      h('.infos', h('p', h('b.' + mot[1], mot[0]), h('span.doux', ' · ', [...new Set(l.pages.map(p => p.source))].join(', '))),
+        h('.champs', h('label.ch', 'Date de l’examen', h('input' + (!l.date || !l.sure ? '.manque' : ''), { type: 'date', max: AUJ(), value: l.date, 'data-date': i, onchange: e => { l.date = e.target.value; l.sure = !!l.date; refaire(); } })), h('label.ch', 'Type d’examen', h('select', { value: l.examen, onchange: e => { l.examen = e.target.value; refaire(); } }, EXAMENS.map(e => h('option', { value: e.id }, e.long))))),
+        l.extrait && !l.sure ? h('p.note', 'Trouvée ici : « … ', l.extrait, ' … »') : null,
+        l.double ? h('p.note', 'Ce texte est déjà enregistré : il ne sera pas ajouté une deuxième fois.') : jumeau ? h('p.note', 'Un autre compte rendu a la même date et le même type. Si c’est la suite du même, joignez-les.') : null,
+        h('.rang', l.double ? null : bouton(l.verifie ? 'Voir le texte' : 'Vérifier', () => verifier(l), 'petitb', { 'data-lot': i }), i ? bouton('Joindre au précédent', () => { const q = nouveauLot([...L[i - 1].pages, ...l.pages]); L.splice(i - 1, 2, q); refaire(); }, 'nu petitb') : null, bouton('Retirer', () => { L.splice(i, 1); refaire(); annoncer('Retiré de la liste.', 'Annuler', () => { L.splice(i, 0, l); refaire(); }); }, 'nu petitb'))));
+  };
+  const prets = utiles.length - aVoir.length;
+  z.replaceChildren(...[h('h2', `Calque a trouvé ${pluriel(L.length, 'compte rendu', 'comptes rendus')}`), h('p.doux', { style: 'margin-top:6px;max-width:72ch' }, 'Vérifiez la date de chacun : c’est elle qui le place sur la frise. Si deux comptes rendus ont été mélangés, séparez-les ; si un seul a été coupé, joignez-le au précédent.'),
+    rates.length ? h('p.err', { style: 'margin-top:12px' }, 'Non lus : ', rates.join(' ')) : null, h('.lots', L.map(carte)),
+    h('.rang.piedlot.feuille', err, bouton('Annuler', async () => { if (await confirmer('Abandonner ?', 'Les fichiers lus ne seront pas ajoutés à la frise.', 'Abandonner', true)) { lot = null; aller('frise'); } }, 'nu'),
+      h('span.pousse'), aVoir.length ? [prets ? bouton(`Ajouter ${prets > 1 ? 'les ' + prets + ' prêts' : 'celui qui est prêt'}`, ranger) : null, bouton(aVoir.length > 1 ? `Vérifier les ${aVoir.length} photos lues` : 'Vérifier les chiffres', () => verifier(aVoir[0]), 'p')] : bouton(prets > 1 ? `Ajouter les ${prets} à la frise` : 'Ajouter à la frise', ranger, 'p', { disabled: !prets }))].filter(Boolean));
 }
 addEventListener('dragover', e => e.preventDefault()); addEventListener('drop', e => e.preventDefault());
 
-async function formulaire(z, { texte, pages, ex }) {
+const imageDe = async p => p.image || (await (await import('./lecture.js')).ouvrirFichier(p.fichier, () => {}))[0].aRedresser;
+async function formulaire(z, { texte, pages, ex, lot: lo }) {
   const ta = h('textarea.grand', { spellcheck: 'false', autocomplete: 'off', autocorrect: 'off', writingsuggestions: 'false', 'aria-label': 'Texte du compte rendu', placeholder: 'Collez ici le texte du compte rendu', value: texte });
   const ocr = pages.some(p => p.ocr), dt = h('input', { type: 'date', max: AUJ() }), ty = h('select', EXAMENS.map(e => h('option', { value: e.id }, e.long)));
   const err = h('p.err', { role: 'alert' }), coche = h('input', { type: 'checkbox' });
   let mainD = false, mainT = false;
   const deviner = () => { if (!mainD) dt.value = M.devinerDate(ta.value, AUJ()) || ''; if (!mainT) ty.value = M.devinerExamen(ta.value); };
-  if (ex) { dt.value = ex.date; ty.value = ex.examen; mainD = mainT = true; } else deviner();
+  if (ex || lo) { dt.value = (ex || lo).date; ty.value = (ex || lo).examen; mainD = !!dt.value; mainT = true; if (!mainD) deviner(); } else deviner();
   dt.oninput = () => mainD = true; ty.oninput = () => mainT = true; ta.oninput = deviner;
   const relire = async i => {
-    const ctl = abandon = new AbortController(), { lireImage } = await import('./lecture.js'), garde = ta.value;
-    const cadre = await cadrer(z, pages[i].image, pages.length > 1 ? `, page ${i + 1}` : '', pages[i].cadre, ctl.signal); if (ctl.signal.aborted || !cadre) return;
-    try { pages[i] = await lireImage(pages[i].image, cadre, attente(z, ctl), ctl.signal); abandon = null; formulaire(z, { texte: pages.map(p => p.texte).join('\n\n'), pages }); }
-    catch (e) { if (!ctl.signal.aborted) { annoncer(e.message); formulaire(z, { texte: garde, pages }); } }
+    const ctl = abandon = new AbortController(), { lireImage, alleger } = await import('./lecture.js'), garde = ta.value, img = await imageDe(pages[i]);
+    const cadre = await cadrer(z, img, pages.length > 1 ? `, page ${i + 1}` : '', pages[i].cadre, ctl.signal); if (ctl.signal.aborted || !cadre) return;
+    try { const { source, pdf, fichier } = pages[i]; pages[i] = { ...alleger(await lireImage(img, cadre, attente(z, ctl), ctl.signal), fichier), source, pdf }; abandon = null; formulaire(z, { texte: pages.map(p => p.texte).join('\n\n'), pages, lot: lo }); }
+    catch (e) { if (!ctl.signal.aborted) { annoncer(e.message); formulaire(z, { texte: garde, pages, lot: lo }); } }
   };
   let chiffres = null;
   if (ocr) {
@@ -302,14 +353,15 @@ async function formulaire(z, { texte, pages, ex }) {
   } else coche.checked = true;
   const ok = async () => {
     err.textContent = ''; if (ta.value.trim().length < 40) return err.textContent = 'Le texte est vide ou trop court.'; if (!dt.value) return err.textContent = 'Indiquez la date de l’examen.'; if (!coche.checked) { err.textContent = 'Vérifiez les chiffres, puis cochez la case.'; chiffres.scrollIntoView({ block: 'start' }); return; }
+    if (lo) return lo.fini({ texte: ta.value, date: dt.value, examen: ty.value });
     const d = doc(), jumeau = d.rapports.find(r => r !== ex && r.date === dt.value && r.examen === ty.value);
     if (jumeau && !await confirmer('Déjà ajouté ?', `Vous avez déjà un compte rendu de ce type à cette date (${examenDate(jumeau)}).`, 'Ajouter quand même')) return;
     if (ex) { if (ex.texte !== ta.value) d.decisions = Object.fromEntries(Object.entries(d.decisions).filter(([k]) => !k.includes(ex.id + ':'))); Object.assign(ex, { texte: ta.value, date: dt.value, examen: ty.value }); }
     else d.rapports.push({ id: 'r' + Date.now().toString(36), texte: ta.value, date: dt.value, examen: ty.value, source: pages.length ? ocr ? 'photo' : 'pdf' : 'texte', ajoute: AUJ() });
     await garder(); recalculer(); const nv = ex || d.rapports.at(-1); aller('frise', nv.id); annoncer(ex ? 'Correction enregistrée.' : 'Compte rendu ajouté.');
   };
-  z.replaceChildren(...[chiffres, h('.verif', { style: pages.length ? '' : 'grid-template-columns:minmax(0,1fr)' }, pages.length ? h('.pages.feuille', pages.map((p, i) => h('figure', h('img', { src: p.apercu, alt: `Page ${i + 1}` }), p.image && bouton('Recadrer', () => relire(i))))) : null, h('div', ta)),
-    h('.pied.feuille', h('label.ch', 'Date de l’examen', dt), h('label.ch', 'Type d’examen', ty), h('.rang', err, bouton('Annuler', () => aller('frise', ex ? ex.id : null)), bouton('Enregistrer', ok, 'p')))].filter(Boolean));
+  z.replaceChildren(...[lo && h('h2', { style: 'margin-bottom:4px' }, lo.titre), chiffres, h('.verif', { style: pages.length ? '' : 'grid-template-columns:minmax(0,1fr)' }, pages.length ? h('.pages.feuille', pages.map((p, i) => h('figure', h('img', { src: p.apercu, alt: `Page ${i + 1}` }), (p.image || p.fichier) && bouton('Recadrer', () => relire(i))))) : null, h('div', ta)),
+    h('.pied.feuille', h('label.ch', 'Date de l’examen', dt), h('label.ch', 'Type d’examen', ty), h('.rang', err, lo ? bouton('Retour à la liste', lo.retour) : bouton('Annuler', () => aller('frise', ex ? ex.id : null)), bouton(lo ? 'C’est vérifié' : 'Enregistrer', ok, 'p')))].filter(Boolean));
 }
 
 /* ---------- Questions ---------- */

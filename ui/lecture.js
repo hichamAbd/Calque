@@ -97,9 +97,11 @@ export async function ouvrirFichier(f, dire, signal) {
 }
 
 // Les nombres qui comptent, avec leur image, pour les relire d'un coup d'œil
+// Garde les extraits utiles, puis libère les grandes images : dix photos tiendraient mal dans la mémoire
+export function alleger(p, fichier) { if (p.toile) { p.relire = aRelire([p]); p.toile = null; } p.fichier = fichier; if (fichier) p.image = null; return p; }
 export function aRelire(pages) {
   const out = [];
-  pages.forEach((p, n) => p.mots.forEach((m, i) => {
+  pages.forEach((p, n) => p.relire ? out.push(...p.relire.map(m => ({ ...m, page: n }))) : p.mots.forEach((m, i) => {
     if (!/\d/.test(m.t)) return;
     const av = p.mots.slice(Math.max(0, i - 3), i).map(q => q.t).join(' '), ap = p.mots.slice(i + 1, i + 4).map(q => q.t).join(' ');
     const compte = /(?:mm|cm)\b/i.test(m.t + ' ' + ap) || /SUV|deauville|rads|contre|\bà$/i.test(av) || /^\W*\d{1,2}[/.]\d{1,2}[/.]\d{2,4}/.test(m.t);

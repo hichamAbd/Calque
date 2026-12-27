@@ -62,7 +62,7 @@ mod = dict(Nom='MedGemma 2 (essai)', Fichier='m.gguf', URL=f'http://127.0.0.1:{s
 p = subprocess.Popen(['/tmp/calque', '-sans-fenetre'], env={**os.environ, 'CALQUE_DONNEES': D, 'CALQUE_EXTRAS': EXTRAS, 'CALQUE_MODELE': json.dumps(mod), 'NO_PROXY': '127.0.0.1'}, stdout=subprocess.PIPE, text=True)
 url = p.stdout.readline().strip(); w = sync_playwright().start()
 b = w.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox', '--proxy-server=http://127.0.0.1:9'])
-g = b.new_context(viewport=dict(width=1240, height=860)).new_page(); g.set_default_timeout(9000)
+g = b.new_context(viewport=dict(width=1240, height=860)).new_page(); g.set_default_timeout(12000)
 g.on('console', lambda m: errs.append('console: ' + m.text) if m.type == 'error' and '401' not in m.text else None)
 g.on('pageerror', lambda e: errs.append('page: ' + str(e)))
 dehors = []; g.on('request', lambda r: dehors.append(r.url) if not r.url.startswith(('http://127.0.0.1', 'data:', 'blob:')) else None)
@@ -108,6 +108,24 @@ try:
     # Une photo à l'envers
     g.click('.haut >> text=Examens'); g.locator('.arret.plus').click(); g.set_input_files('input[type=file]', '/tmp/a2b.jpg'); g.wait_for_selector('.scene'); g.click('text=Voir le résultat'); g.click('text=C’est bon, lire la page'); g.wait_for_selector('.chiffres', timeout=300000)
     lu = g.input_value('textarea'); sim = difflib.SequenceMatcher(None, ' '.join(t2.split()), ' '.join(lu.split()), autojunk=False).ratio(); ok(sim > .97, f'photo à l’envers : {sim:.1%} du texte juste'); g.click('.pied >> text=Annuler')
+    # Plusieurs fichiers d'un coup : deux PDF, une photo, un PDF déjà ajouté, un fichier illisible
+    B1 = 'IRM HÉPATIQUE du 10/02/2026\nINDICATION : bilan.\nRÉSULTATS :\nLésion du segment VI du foie de 18 mm.\nCONCLUSION : Lésion du segment VI de 18 mm.'; B3 = 'Centre fictif\nCher confrère, voici le résultat. Nodule thyroïdien droit de 9 mm, EU-TIRADS 3.\nCONCLUSION : nodule à surveiller.'
+    q.set_viewport_size(dict(width=1240, height=1754))
+    for n, t in (('b1', B1), ('b3', B3)): q.set_content('<pre style="font:13px Arial;white-space:pre-wrap">' + t + '</pre>'); q.pdf(path=f'/tmp/{n}.pdf')
+    q.set_content('<body style="margin:0;background:#fff"><pre style="padding:120px 110px;font:21px/1.55 Times New Roman;white-space:pre-wrap">' + open(R + '/ui/exemple/a3.txt').read() + '</pre>'); q.screenshot(path='/tmp/b2.png'); photo('/tmp/b2.png', '/tmp/b2.jpg', vrais); open('/tmp/b4.pdf', 'w').write('abîmé')
+    av = g.locator('.arret').count(); g.locator('.arret.plus').click(); g.set_input_files('input[type=file]', ['/tmp/b3.pdf', '/tmp/b2.jpg', '/tmp/b1.pdf', '/tmp/a1.pdf', '/tmp/b4.pdf']); g.wait_for_selector('.scene'); g.click('text=Voir le résultat'); g.click('text=C’est bon, lire la page'); g.wait_for_selector('.lots', timeout=240000); cap('12-lot', True)
+    dates = g.locator('.lot input[type=date]'); ds = [dates.nth(i).input_value() for i in range(dates.count())]; ok(sorted(ds) == ['', '2026-02-10', '2026-06-03', '2026-12-02'], 'lot : dates trouvées ' + str(ds)); t = txt(); ok('Déjà sur la frise' in t and 'Date non trouvée' in t and 'b4.pdf' in t, 'lot : double, date manquante et fichier illisible signalés')
+    g.click('.haut >> text=Réglages'); ok(g.locator('dialog').count() == 1, 'lot : prévient avant de quitter'); g.click('dialog >> text=Annuler')
+    g.click('text=Vérifier les chiffres'); g.wait_for_selector('.chiffres'); ok(g.locator('.chiffres').count() == 1, 'lot : photo à vérifier'); g.click('text=J’ai vérifié ces chiffres'); g.click('text=C’est vérifié'); g.wait_for_selector('.lots')
+    g.click('text=Ajouter les 3 à la frise'); ok('Il manque une date' in txt(), 'lot : date obligatoire'); g.locator('.lot input[type=date]').nth(ds.index('')).fill('2026-04-20'); g.locator('.lot input[type=date]').nth(ds.index('')).blur(); cap('13-lot-pret', True); g.click('text=Ajouter les 3 à la frise'); g.wait_for_selector('.scene-corps'); g.wait_for_timeout(300)
+    ar = [x.split('\n')[0] for x in g.locator('.arret:not(.plus)').all_inner_texts()]; ok(ar == ['10/02/2026', '20/04/2026', '03/06/2026', '15/09/2026', '02/12/2026'], 'lot : rangé par date sur la frise ' + str(ar)); cap('14-frise', True)
+    # Deux photos de comptes rendus différents, puis joindre, séparer, recadrer
+    for n, m, j in (('c1', '/03/2026', 'mars'), ('c2', '/08/2026', 'août')):
+        q.set_content('<body style="margin:0;background:#fff"><pre style="padding:120px 110px;font:21px/1.55 Times New Roman;white-space:pre-wrap">' + t2.replace('15 septembre 2026', f'11 {j} 2026') + '</pre>'); q.screenshot(path=f'/tmp/{n}.png'); photo(f'/tmp/{n}.png', f'/tmp/{n}.jpg', vrais)
+    g.locator('.arret.plus').click(); g.set_input_files('input[type=file]', ['/tmp/c2.jpg', '/tmp/c1.jpg'])
+    for i in (1, 2): g.wait_for_selector(f'text=photo {i} sur 2'); g.wait_for_selector('.scene'); g.click('text=Voir le résultat'); g.click('text=C’est bon, lire la page')
+    g.wait_for_selector('.lots', timeout=300000); ok(g.locator('.lot').count() == 2, 'deux photos, deux comptes rendus'); g.click('text=Joindre au précédent'); ok(g.locator('.lot').count() == 1 and g.locator('.vignettes img').count() == 2, 'joindre'); g.click('.couper'); ok(g.locator('.lot').count() == 2, 'séparer')
+    g.locator('.lot button:text-is("Vérifier")').first.click(); g.wait_for_selector('.chiffres'); ok(g.locator('.chiffre img').count() > 3, 'extraits gardés'); g.click('text=Recadrer'); g.wait_for_selector('.scene'); g.click('text=Voir le résultat'); g.click('text=C’est bon, lire la page'); g.wait_for_selector('.chiffres', timeout=240000); ok('C’est vérifié' in txt(), 'recadrer dans un lot'); g.click('text=J’ai vérifié ces chiffres'); g.click('text=C’est vérifié'); g.wait_for_selector('text=Vérification >> nth=0'); g.wait_for_selector('.chiffres'); ok(g.input_value('input[type=date]') == '2026-08-11', 'photo suivante proposée'); g.click('text=Retour à la liste'); g.click('.piedlot >> text=Annuler'); g.click('dialog button:text-is("Abandonner")'); g.wait_for_selector('.scene-corps')
     g.click('.haut >> text=Verrouiller'); g.wait_for_selector('text=Mot de passe oublié'); g.fill('#a', 'faux mot'); g.click('button:text-is("Ouvrir")'); attendre(g, "document.querySelector('.err').innerText"); g.fill('#a', 'motdepasse1'); g.click('button:text-is("Ouvrir")'); g.wait_for_selector('.scene-corps'); ok(True, 'verrouillage et réouverture')
     brut = open(D + '/calque.coffre').read(); ok('lymphome' not in brut and 'médiast' not in brut, 'fichier illisible sans mot de passe')
     ok(b.new_context().new_page().goto(url.split('?')[0]).status == 403, 'sans clé, accès refusé')

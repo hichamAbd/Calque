@@ -126,18 +126,40 @@ export function dateFr(d, court) {
   return court ? `${String(j).padStart(2, '0')}/${String(m).padStart(2, '0')}/${a}` : `${jj} ${MOIS[m - 1]} ${a}`;
 }
 
-export function devinerDate(texte, aujourdhui) {
-  let mieux = null, note = -99;
-  for (const { d, pos } of datesDans(texte)) {
+// La date de l'examen, et si Calque en est sûr : { d, sure, extrait }
+export function chercherDate(texte, aujourdhui) {
+  const notes = new Map();
+  for (const { d, pos, len } of datesDans(texte)) {
     const avant = texte.slice(Math.max(0, pos - 60), pos).toLowerCase();
     let n = 10 - pos / 400;
     if (/n[ée]+(?:\(e\)|e)?\s*(?:le)?\s*:?\s*$|naissance[^\n]{0,20}$|ddn[^\n]{0,8}$/.test(avant)) continue;
-    if (/(?:contre|comparati|comparaison|antérieur|précédent|depuis|par rapport|opéré|traitement)[^\n.]{0,45}$/.test(avant)) n -= 20;
-    if (/(?:examen|réalisée?|effectuée?|date|scanner|irm|tep|échographie|mammographie|radiographie)[^\n.]{0,30}$/.test(avant)) n += 8;
+    if (/(?:contre|compar|antérieur|précédent|depuis|par rapport|opéré|traitement|découvert|connue?|initial|prescri|ordonnance|édité|imprimé|dicté|validé|signé|envoyé|reçu|rendez-vous|prochain)[^\n.]{0,45}$/.test(avant)) n -= 20;
+    if (/(?:examen|réalisée?|effectuée?|date|scanner|irm|tep|tdm|fdg|échographie|mammographie|radiographie|scintigraphie)[^\n.]{0,30}$/.test(avant)) n += 8;
     if (aujourdhui && d > aujourdhui) n -= 30;
-    if (n > note) { note = n; mieux = d; }
+    if (!notes.has(d) || notes.get(d).n < n) notes.set(d, { d, n, extrait: texte.slice(Math.max(0, pos - 34), pos + len + 6).replace(/\s+/g, ' ').trim() });
   }
-  return note > -10 ? mieux : null;
+  const l = [...notes.values()].sort((x, y) => y.n - x.n);
+  if (!l.length || l[0].n <= -10) return { d: null, sure: false, extrait: '' };
+  return { d: l[0].d, sure: l[0].n >= 12 && (l.length < 2 || l[0].n - l[1].n >= 4), extrait: l[0].extrait };
+}
+export const devinerDate = (texte, aujourdhui) => chercherDate(texte, aujourdhui).d;
+
+// Range des pages lues en comptes rendus. Pages : { texte, source, pdf } dans l'ordre des fichiers.
+// Un PDF est un compte rendu ; une photo rejoint la précédente sauf si elle en commence un autre.
+export function regrouper(pages, aujourdhui) {
+  const G = [];
+  const entete = t => { const x = t.slice(0, 750), n = t.match(/page\s*:?\s*(\d{1,2})\s*(?:\/|sur)\s*(\d{1,2})/i); return { suite: !!n && +n[1] > 1, d: chercherDate(x, aujourdhui).d, e: devinerExamen(x), rub: phrases(x).some(p => p.section === 'indication' || p.section === 'technique') }; };
+  const fini = g => g.pages.some(p => phrases(p.texte).some(q => q.section === 'conclusion'));
+  for (const p of pages) {
+    const g = G[G.length - 1], h = entete(p.texte); let neuf;
+    if (!g) neuf = true;
+    else if (g.source !== p.source && (p.pdf || g.pdf)) neuf = true;
+    else if (h.suite) neuf = false;
+    else if (h.d && h.e !== 'AUTRE' && g.d) neuf = h.d !== g.d || h.e !== g.e && h.rub;
+    else neuf = h.rub && fini(g);
+    if (neuf) G.push({ pages: [p], source: p.source, pdf: p.pdf, d: h.d, e: h.e }); else { g.pages.push(p); g.source = p.source; g.d ||= h.d; if (g.e === 'AUTRE') g.e = h.e; }
+  }
+  return G.map(g => g.pages);
 }
 
 export function devinerExamen(texte) {

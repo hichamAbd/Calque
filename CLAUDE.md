@@ -15,7 +15,8 @@ Appli Windows en français, pour une personne, sur un PC de 8 Go sans carte grap
 - `verifier()` dans `ui/engine/ia.js` refuse une réponse qui ajoute un chiffre, un organe, un mot grave ou rassurant, ou qui inverse le sens. Les modèles se trompent vraiment d'organe (« lobe supérieur droit » devenait « foie »). Après deux refus, l'appli montre le glossaire.
 - La phrase du radiologue est toujours à un clic de l'explication. « Non cité » n'est jamais « disparu ».
 - Le propriétaire s'est perdu dans la première version : trop de groupes, des questions « À confirmer », des liens faux. Donc : jamais de question posée d'office, on ne relie que si c'est sûr (`sur()` et `preuve()` dans `moteur.js`), et on peut séparer ou relier à la main dans le détail.
-- Photos : l'utilisateur doit vérifier les chiffres avant d'enregistrer.
+- Ajout de plusieurs fichiers d'un coup : `regrouper()` range les pages en comptes rendus, `chercherDate()` trouve la date et dit si elle est sûre, puis `trier()` (dans `app.js`) montre la liste à valider. Rien n'est rangé sans date.
+- Photos : l'utilisateur valide la page mise à plat, puis doit vérifier les chiffres avant d'enregistrer.
 - La fenêtre Edge est lancée avec un faux proxy, donc elle ne peut joindre que Calque. Correcteur d'orthographe coupé dans les champs, car celui d'Edge peut envoyer le texte.
 
 ## Où est quoi
