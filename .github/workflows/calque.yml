@@ -34,19 +34,19 @@ jobs:
             jq -r '[.[]|select(.assets|length>5)][0].assets[]|"\(.browser_download_url) \(.digest)"' /tmp/r.json | grep -iE "win" 
             LLAMA_URL=$(jq -r '[.[].assets[]|select(.name|test("win.*cpu.*x64|win.*x64.*cpu"))|.browser_download_url][0]' /tmp/r.json | tr -d '\r')
           fi
-          curl -fsSL --retry 3 "$LLAMA_URL" -o /tmp/l.zip; sha256sum /tmp/l.zip; [ -z "$LLAMA_SHA" ] || echo "$LLAMA_SHA */tmp/l.zip" | sha256sum -c
+          curl -fsSL --retry 8 --retry-all-errors "$LLAMA_URL" -o /tmp/l.zip; sha256sum /tmp/l.zip; [ -z "$LLAMA_SHA" ] || echo "$LLAMA_SHA */tmp/l.zip" | sha256sum -c
           mkdir -p /tmp/l && 7z x -y -o"$(cygpath -w /tmp/l)" "$(cygpath -w /tmp/l.zip)" > /dev/null; S=$(dirname "$(find /tmp/l -name 'llama-server.exe' | head -1)"); ls "$S"
           cp "$S/llama-server.exe" "$S"/*.dll paquet/moteurs/llama/; find /tmp/l -iname 'LICENSE*' -exec cp {} paquet/licences/ \;
           for d in msvcp140 vcruntime140 vcruntime140_1; do cp "/c/Windows/System32/$d.dll" paquet/moteurs/llama/; done
       - name: Lecture des photos (PP-OCR)
         run: |
           . installeur/versions.sh; L=paquet/moteurs/lecture; mkdir -p $L
-          curl -fsSL --retry 3 "$LIGNES_URL" -o $L/lignes.onnx; curl -fsSL --retry 3 "$TEXTE_URL" -o $L/texte.onnx; cp installeur/lettres.json $L/
+          curl -fsSL --retry 8 --retry-all-errors "$LIGNES_URL" -o $L/lignes.onnx; curl -fsSL --retry 8 --retry-all-errors "$TEXTE_URL" -o $L/texte.onnx; cp installeur/lettres.json $L/
           npm pack onnxruntime-web@$ORT_VERSION --silent; tar xzf onnxruntime-web-$ORT_VERSION.tgz
           cp package/dist/ort.wasm.min.mjs package/dist/ort-wasm-simd-threaded.mjs package/dist/ort-wasm-simd-threaded.wasm $L/; rm -rf package onnxruntime-web-*.tgz
           printf '%s\n' "$LIGNES_SHA *$L/lignes.onnx" "$TEXTE_SHA *$L/texte.onnx" "$ORT_SHA *$L/ort-wasm-simd-threaded.wasm" | sha256sum -c
-          curl -fsSL https://raw.githubusercontent.com/PaddlePaddle/PaddleOCR/main/LICENSE -o paquet/licences/paddleocr.txt; curl -fsSL https://raw.githubusercontent.com/microsoft/onnxruntime/main/LICENSE -o paquet/licences/onnxruntime.txt
-          curl -fsSL https://raw.githubusercontent.com/ggml-org/llama.cpp/master/LICENSE -o paquet/licences/llama.cpp.txt
+          curl -fsSL --retry 8 --retry-all-errors https://raw.githubusercontent.com/PaddlePaddle/PaddleOCR/main/LICENSE -o paquet/licences/paddleocr.txt; curl -fsSL --retry 8 --retry-all-errors https://raw.githubusercontent.com/microsoft/onnxruntime/main/LICENSE -o paquet/licences/onnxruntime.txt
+          curl -fsSL --retry 8 --retry-all-errors https://raw.githubusercontent.com/ggml-org/llama.cpp/master/LICENSE -o paquet/licences/llama.cpp.txt
           cp installeur/LICENCES.txt paquet/licences/; cp ui/pdf/LICENSE paquet/licences/pdfjs.txt; du -sh paquet/moteurs/*
       - name: Installeur
         run: |
